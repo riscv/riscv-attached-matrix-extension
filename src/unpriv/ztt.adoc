@@ -1802,9 +1802,11 @@ The part indices, slot indices, and destination registers of a conversion are fi
 The sequence for RLEN = 16__N__ is the one that executes on ext:zttc[].
 A result that goes to memory needs no such sequence: a conversion between accumulator registers and an accumulator store do not depend on the ratio.
 
-NOTE: The extensions above ext:zttb[] add shorter sequences, not results that ext:zttb[] cannot compute.
-insn:mmaccn[] is insn:mmacc[] on a second source loaded by a transposing load, and an operation on accumulators is an accumulator store, the operation on matrix registers, and an accumulator load.
+NOTE: For the datatypes of ext:zttb[], the extensions above it add shorter sequences, not results that ext:zttb[] cannot compute.
+insn:mmaccn[] is insn:mmacc[] on a second source loaded by a transposing load, an operation on accumulators is an accumulator store, the operation on matrix registers, and an accumulator load, and a matrix multiply on register groups is two or four on single registers.
 Software can thus have one code path for ext:zttb[] and select faster ones by the extensions that an implementation reports.
+The datatypes are the exception: a matrix multiply with TF32 or FP32 sources requires ext:zttg[], and the extensions that add datatype combinations depend on ext:zttc[] or ext:zttg[] (<<ztt-acc64-table>>, <<ztt-mx-table>>).
+Software that uses them has no code path for ext:zttb[].
 The extensions are separate because a column read of a source and access to the accumulators from the elementwise datapath are costly in a small matrix unit; which extension an execution environment provides is for a profile to state.
 
 [[ztt-cc]]
