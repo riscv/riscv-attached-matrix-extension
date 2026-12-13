@@ -168,7 +168,7 @@ Included in::
 |Minimum version
 |Lifecycle state
 
-|ext:ztte[] (<<ext:ztte>>)
+|ext:zttb[] (<<ext:zttb>>)
 |0.1
 |Draft
 

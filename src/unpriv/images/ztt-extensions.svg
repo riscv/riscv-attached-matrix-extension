@@ -19,7 +19,7 @@
   <rect x="636" y="56" width="72" height="24" stroke-width="2"/>
  </g>
  <g font-size="12" font-weight="bold" text-anchor="middle">
-  <text x="60" y="30">Ztte</text>
+  <text x="60" y="30">Zttb</text>
   <text x="310" y="30">Zttc</text>
   <text x="540" y="30">Zttg</text>
   <text x="310" y="72">Zttn (G = 1)</text>
@@ -36,7 +36,7 @@
  </g>
  <path d="M274 26l-7 -4v8zM504 26l-7 -4v8zM310 56l-4 -7h8zM540 56l-4 -7h8zM488 68l-7 -4v8zM636 68l-7 -4v8z"/>
 
- <!-- Ztte: one register of RLEN = 4N beside an accumulator register of four parts -->
+ <!-- Zttb: one register of RLEN = 4N beside an accumulator register of four parts -->
  <g transform="translate(8 24)">
   <text x="52" y="106" text-anchor="middle">RLEN/16</text>
   <text x="132" y="106" text-anchor="middle">N</text>
