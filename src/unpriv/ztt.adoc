@@ -35,7 +35,7 @@ The others each add datatype combinations to the matrix multiply (<<ztt-ext-acc6
 The extensions of the family build on one another, as the embedded vector extensions build up to V: a smaller matrix unit implements fewer forms, and its software runs on a larger one (<<ztt-ext-figure>>).
 ext:zttb[] is for the smallest units: each operand is one matrix register, whose rows may be shorter than those of the other extensions.
 ext:zttc[] fixes the row length, so that a matrix register holds an _N_ {times} _N_ matrix of 16-bit elements, and operates on accumulators in place.
-ext:zttg[] combines two or four matrix registers into one operand, so that an _N_ {times} _N_ matrix of 32-bit or 64-bit elements is one operand; groups also lengthen the inner dimension of a matrix multiply.
+ext:zttg[] combines two or four matrix registers into one operand, which admits elements of 32 and 64 bits and gives a matrix multiply on narrower elements two or four times the inner dimension.
 ext:zttn[] adds the matrix multiply that reads its second source by columns, and ext:ztt[] comprises them all.
 
 [[ztt-ext-figure]]
@@ -113,6 +113,10 @@ A matrix register then holds an _N_ {times} _N_ matrix of 16-bit elements and a 
 
 [[ext:zttg]]
 ==== ext:zttg[] Register-Group Extension
+
+ext:zttg[] serves two purposes.
+It admits elements wider than 16 bits: a group of two registers of 32-bit elements, or of four of 64-bit elements, has the RLEN/16 columns of one register of 16-bit elements, and with RLEN = 16__N__ is an _N_ {times} _N_ matrix.
+And it lengthens the inner dimension: with sources of 16 bits and narrower in groups, a matrix multiply has two or four times the _K_ of single registers (<<ztt-g-table>>).
 
 [#norm:Ztt_ext_g]#ext:zttg[] depends on ext:zttc[] and adds the forms in which an operand occupies a group of two or four matrix registers (<<ztt-groups>>).#
 These are:
