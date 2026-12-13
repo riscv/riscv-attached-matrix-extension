@@ -24,6 +24,14 @@ Like VLEN, they scale loop bounds and strides, but not register numbers or data 
 [[ztt-extensions]]
 === Extensions in the Ztt Family
 
+The family has two kinds of extensions.
+Five extensions build on one another and provide the instructions and operand forms for matrix units of increasing size (<<ztt-ext-overview>>).
+The others each add datatype combinations to the matrix multiply (<<ztt-ext-acc64>>, <<ztt-ext-mx>>).
+<<ztt-compat>> states which software executes on which implementation.
+
+[[ztt-ext-overview]]
+==== Overview
+
 The extensions of the family build on one another, as the embedded vector extensions build up to V: a smaller matrix unit implements fewer forms, and its software runs on a larger one (<<ztt-ext-figure>>).
 ext:zttb[] is for the smallest units: each operand is one matrix register, whose rows may be shorter than those of the other extensions.
 ext:zttc[] fixes the row length, so that a matrix register holds an _N_ {times} _N_ matrix of 16-bit elements, and operates on accumulators in place.
@@ -33,8 +41,6 @@ ext:zttn[] adds the matrix multiply that reads its second source by columns, and
 [[ztt-ext-figure]]
 .The extensions of the Ztt family and their operands. An arrow points to the extension that depends on its origin; ext:zttn[] is drawn for its single-register forms (_G_ = 1), which depend on ext:zttc[], and its register-group forms (_G_ > 1), which also depend on ext:zttg[]. Registers are drawn by rows and columns, a matrix register with 16-bit elements.
 image::ztt-extensions.svg[align="center",scaledwidth=90%]
-
-[#norm:Ztt_ext_model]#Every extension of <<ztt-ext-table>> has the registers, the CSRs, and the context status of the programmer's model (<<ztt-model>>).#
 
 [[ztt-ext-table]]
 .Extensions of the Ztt family.
@@ -48,14 +54,38 @@ image::ztt-extensions.svg[align="center",scaledwidth=90%]
 |ext:ztt[] |ext:zttg[], ext:zttn[] |–
 |===
 
-[#norm:Ztt_ext_subset]#An instruction has the same encoding in every extension that includes it, and the same behavior for a given _N_ and RLEN.#
-ext:zttc[] is thus a subset of ext:zttg[], and ext:zttg[] of ext:ztt[]: software written for one executes unchanged on an implementation of the next, for any _N_.
-Software for ext:zttb[] executes unchanged on ext:zttc[] if it supports RLEN = 16__N__: it reads the row length from csr:amenlenb[] and, where it converts between accumulator and matrix registers, selects the sequence for the ratio of RLEN to _N_ (<<ztt-portability>>).
+[#norm:Ztt_ext_model]#Every extension of <<ztt-ext-table>> has the registers, the CSRs, and the context status of the programmer's model (<<ztt-model>>).#
 
 [#norm:Ztt_dep_f]#An instruction that names a floating-point datatype depends on ext:f[], and one that names FP64 also on ext:d[] (<<ztt-ext-acc64>>); it raises an illegal-instruction exception if the extension is not implemented.#
 
 NOTE: Such an instruction rounds by csr:frm[] and accrues its flags in csr:fflags[] (<<ztt-fcsr>>), which ext:f[] provides.
 It uses no `f` register, so the floating-point datatypes narrower than 32 bits depend on no other floating-point extension, and an implementation without ext:f[] has the integer datatypes only.
+
+Each extension that adds datatype combinations states the extensions it depends on (<<ztt-acc64-table>>, <<ztt-mx-table>>).
+
+[[ztt-compat]]
+==== Software Compatibility
+
+[#norm:Ztt_ext_subset]#An instruction has the same encoding in every extension that includes it, and the same behavior for a given _N_ and RLEN.#
+An extension adds instructions, operand forms, and accumulator registers to those of the extensions it depends on, and changes none of them.
+
+Software written for an extension therefore executes unchanged on an implementation of any extension that depends on it: software for ext:zttc[] on ext:zttg[], ext:zttn[], and ext:ztt[], and software for ext:zttg[] or ext:zttn[] on ext:ztt[].
+The reverse does not hold: an instruction of an extension that is not implemented raises an illegal-instruction exception (<<ztt-legality>>).
+
+Software does not assume values of _N_ and RLEN: it reads them from csr:amerows[] and csr:amenlenb[], and scales loop bounds and strides by them (<<ztt-params>>).
+In ext:zttc[] and the extensions that depend on it, RLEN is 16__N__, and such software executes for any _N_.
+In ext:zttb[], the ratio of RLEN to _N_ also varies between implementations.
+It changes one thing: an accumulator register converts to and from matrix registers in 16__N__/RLEN parts, so software that performs these conversions has one sequence for each ratio that it supports (<<ztt-portability>>).
+Software for ext:zttb[] thus executes unchanged on every implementation of ext:zttb[] with a ratio that it supports, and on ext:zttc[] and the extensions that depend on it if it supports RLEN = 16__N__.
+
+NOTE: Software that is to execute on every implementation uses ext:zttb[] only and supports each ratio.
+It can add code paths that use the other extensions, and select among them by the extensions that the implementation reports.
+
+The datatype combinations are not implied by an extension of <<ztt-ext-table>>: software tests separately for ext:f[] and ext:d[], and for each extension that adds datatype combinations.
+
+Software that executes on several implementations computes the same results on each, except for floating-point matrix multiplies, whose roundings depend on RLEN and on implementation-defined parameters (<<ztt-matmul-numerics>>), and for insn:mexp2[], insn:mrec[], and insn:mrsqrt[], whose inexact results are implementation-defined (<<ztt-ops-mexp2>>).
+
+Compatibility is of code, not of register state: the sizes of the registers depend on _N_ and RLEN, and the number of accumulator registers on the extension (<<ztt-params>>).
 
 [[ext:zttb]]
 ==== ext:zttb[] Base Attached Matrix Extension
@@ -172,7 +202,7 @@ In return, a given inner dimension takes four times the matrix multiplies, and a
 
 NOTE: A row of _N_ or of RLEN/16 elements is then a whole number of bytes also for packed 6-bit elements (four in three bytes) and 2-bit elements (four per byte).
 
-Ztt supports binary code that executes on harts with different values of _N_ and RLEN, provided the harts support the datatypes and instructions it uses (<<ztt-extensions>>).
+Ztt supports binary code that executes on harts with different values of _N_ and RLEN, provided the harts support the datatypes and instructions it uses (<<ztt-compat>>).
 
 NOTE: Thread contexts with live Ztt state cannot be migrated between harts with different values of _N_ or RLEN.
 
@@ -1765,7 +1795,8 @@ The examples of this section use register groups, and so require ext:zttg[]; the
 [[ztt-portability]]
 ==== Portability
 
-Software for ext:zttb[] reads the row length from csr:amenlenb[] and _N_ from csr:amerows[], and steps the inner dimension by the row length.
+<<ztt-compat>> states which software executes on which implementation; this section describes how software for ext:zttb[] is written.
+It reads the row length from csr:amenlenb[] and _N_ from csr:amerows[], and steps the inner dimension by the row length.
 
 The part indices, slot indices, and destination registers of a conversion are fixed in the code, so software that converts between accumulator and matrix registers has one sequence for each ratio of RLEN to _N_ that it supports.
 The sequence for RLEN = 16__N__ is the one that executes on ext:zttc[].
@@ -1775,8 +1806,6 @@ NOTE: The extensions above ext:zttb[] add shorter sequences, not results that ex
 insn:mmaccn[] is insn:mmacc[] on a second source loaded by a transposing load, and an operation on accumulators is an accumulator store, the operation on matrix registers, and an accumulator load.
 Software can thus have one code path for ext:zttb[] and select faster ones by the extensions that an implementation reports.
 The extensions are separate because a column read of a source and access to the accumulators from the elementwise datapath are costly in a small matrix unit; which extension an execution environment provides is for a profile to state.
-
-Software that executes on several implementations computes the same results on each, except for floating-point matrix multiplies, whose roundings depend on RLEN and on implementation-defined parameters (<<ztt-matmul-numerics>>), and for insn:mexp2[], insn:mrec[], and insn:mrsqrt[], whose inexact results are implementation-defined (<<ztt-ops-mexp2>>).
 
 [[ztt-cc]]
 ==== Calling Convention
