@@ -13,30 +13,37 @@ Their registers are separate from the vector registers and from those of ext:zvt
 The family consists of ext:ztt[], subsets of it for smaller matrix units, and extensions that add datatype combinations (<<ztt-extensions>>).
 Supervisor management of Ztt contexts is specified by ext:ssttctx[] in the privileged architecture.
 
+This chapter is a draft.
+<<ztt-open>> lists the rules and encodings that are not settled; for each, the text states a provisional choice.
+
 [NOTE]
 ====
-Datatypes are a property of the instruction, not of the registers: every instruction names the datatypes of its operands, and the registers are untyped containers.
-An instruction therefore depends on no configuration state, its legality and the registers it accesses are known when it is decoded, and a compiler, disassembler, or debugger reads its semantics from the instruction alone.
-The tile side _N_ and the row length RLEN are the only implementation parameters visible to software.
-Like VLEN, they scale loop bounds and strides, but not register numbers or data layouts, except that the conversion of an accumulator register takes one instruction for each of its 16__N__/RLEN parts (<<ext:zttb>>).
+Each instruction encodes the datatypes of its operands, and the registers are untyped containers.
+Ztt therefore has no datatype-configuration state: the operands of an instruction and the registers it accesses follow from its encoding, and a compiler, disassembler, or debugger reads them from the instruction alone.
+An instruction still depends on the context status (<<ztt-mstatus>>), and a floating-point instruction reads csr:frm[] for a dynamic rounding mode and accrues its flags in csr:fflags[] (<<ztt-fcsr>>).
+The tile side _N_ and the row length RLEN are the only parameters of the register geometry; the floating-point matrix multiply has implementation-defined parameters of its own, which an implementation discloses (<<ztt-matmul-numerics>>).
+Like VLEN, _N_ and RLEN scale loop bounds and strides, but not register numbers or data layouts, except that the conversion of an accumulator register takes one instruction for each of its 16__N__/RLEN parts (<<ext:zttb>>).
 ====
 
 [[ztt-extensions]]
 === Extensions in the Ztt Family
 
 The family has two kinds of extensions.
-Five extensions build on one another and provide the instructions and operand forms for matrix units of increasing size (<<ztt-ext-overview>>).
+Five extensions provide the instructions and operand forms for matrix units of increasing size; their dependencies branch above ext:zttc[] (<<ztt-ext-overview>>).
 The others each add datatype combinations to the matrix multiply (<<ztt-ext-acc64>>, <<ztt-ext-mx>>).
 <<ztt-compat>> states which software executes on which implementation.
 
 [[ztt-ext-overview]]
 ==== Overview
 
-The extensions of the family build on one another, as the embedded vector extensions build up to V: a smaller matrix unit implements fewer forms, and its software runs on a larger one (<<ztt-ext-figure>>).
+A smaller matrix unit implements fewer forms, and its software runs on a larger one, as with the embedded vector extensions and V (<<ztt-ext-figure>>).
+The dependencies branch above ext:zttc[]: ext:zttc[] depends on ext:zttb[]; ext:zttg[] and ext:zttn[] each depend on ext:zttc[], and neither on the other; ext:ztt[] combines the two.
+
 ext:zttb[] is for the smallest units: each operand is one matrix register, whose rows may be shorter than those of the other extensions.
 ext:zttc[] fixes the row length, so that a matrix register holds an _N_ {times} _N_ matrix of 16-bit elements, and operates on accumulators in place.
 ext:zttg[] combines two or four matrix registers into one operand, which admits elements of 32 and 64 bits and gives a matrix multiply on narrower elements two or four times the inner dimension.
-ext:zttn[] adds the matrix multiply that reads its second source by columns, and ext:ztt[] comprises them all.
+ext:zttn[] adds the matrix multiply by B, which reads its second source by columns; its forms on register groups also require ext:zttg[].
+ext:ztt[] comprises ext:zttg[] and ext:zttn[].
 
 [[ztt-ext-figure]]
 .The extensions of the Ztt family and their operands. An arrow points to the extension that depends on its origin; ext:zttn[] is drawn for its single-register forms (_G_ = 1), which depend on ext:zttc[], and its register-group forms (_G_ > 1), which also depend on ext:zttg[]. Registers are drawn by rows and columns, a matrix register with 16-bit elements.
@@ -78,14 +85,11 @@ In ext:zttb[], the ratio of RLEN to _N_ also varies between implementations.
 It changes one thing: an accumulator register converts to and from matrix registers in 16__N__/RLEN parts, so software that performs these conversions has one sequence for each ratio that it supports (<<ztt-portability>>).
 Software for ext:zttb[] thus executes unchanged on every implementation of ext:zttb[] with a ratio that it supports, and on ext:zttc[] and the extensions that depend on it if it supports RLEN = 16__N__.
 
-NOTE: Software that is to execute on every implementation uses ext:zttb[] only and supports each ratio.
-It can add code paths that use the other extensions, and select among them by the extensions that the implementation reports.
-
 The datatype combinations are not implied by an extension of <<ztt-ext-table>>: software tests separately for ext:f[] and ext:d[], and for each extension that adds datatype combinations.
 
 Software that executes on several implementations computes the same results on each, except for floating-point matrix multiplies, whose roundings depend on RLEN and on implementation-defined parameters (<<ztt-matmul-numerics>>), and for insn:mexp2[], insn:mrec[], and insn:mrsqrt[], whose inexact results are implementation-defined (<<ztt-ops-mexp2>>).
 
-Compatibility is of code, not of register state: the sizes of the registers depend on _N_ and RLEN, and the number of accumulator registers on the extension (<<ztt-params>>).
+Compatibility concerns code; register state does not carry over, as the sizes of the registers depend on _N_ and RLEN, and the number of accumulator registers on the extension (<<ztt-params>>).
 
 [[ext:zttb]]
 ==== ext:zttb[] Base Attached Matrix Extension
@@ -99,6 +103,7 @@ The instructions that name an accumulator register are then insn:mmacc[], insn:m
 
 [#norm:Ztt_ext_b_rlen]#In ext:zttb[], RLEN is 16__N__, 8__N__, 4__N__, or 2__N__.#
 // OPEN: the permitted ratios of RLEN to N.
+This list of ratios is provisional (<<ztt-open>>).
 Each source of a matrix multiply is one register, so ext:zttb[] provides the combinations of <<ztt-mmacc-table>> with sources of 16 bits and narrower, at the _K_ of one register: from RLEN/16 for 16-bit sources to RLEN/2 for 2-bit sources.
 
 A matrix-register operand then has fewer columns than an accumulator register, which converts in 16__N__/RLEN parts (<<ztt-ops-mcvt>>).
@@ -126,9 +131,10 @@ These are:
 * conversions, operations with an accumulator operand, and index matrices whose matrix-register operand occupies a group.
 
 [[ext:zttn]]
-==== ext:zttn[] Non-Transposed Matrix-Multiply Extension
+==== ext:zttn[] A {times} B Matrix-Multiply Extension
 
 [#norm:Ztt_ext_n]#ext:zttn[] depends on ext:zttc[] and ext:f[], and adds insn:mmaccn[] (<<ztt-ops-mmacc>>).#
+insn:mmaccn[] multiplies A by B, where insn:mmacc[] multiplies A by the transpose of B.
 Its FP16 and BF16 sources are single registers; its TF32 and FP32 sources are groups of two registers, and so also require ext:zttg[].
 
 [[ext:ztt]]
@@ -194,6 +200,7 @@ Blocks of 16 elements are also in use.
 
 [#norm:Ztt_N]#Each hart that implements a Ztt extension defines two parameters: the tile side _N_, which must be a multiple of 4, and the row length RLEN, in bits.#
 // OPEN (decision 17): the minimum N.
+A minimum _N_ is not yet set (<<ztt-open>>).
 [#norm:Ztt_RLEN]#RLEN is 16__N__, except that ext:zttb[] permits shorter rows (<<ext:zttb>>); it is a multiple of 64, so that a row holds a whole number of elements of every width.#
 
 _N_ is the number of rows of a matrix register and the side of an accumulator register.
@@ -218,7 +225,7 @@ A matrix multiply reads its operands from matrix registers and accumulates into 
 
 NOTE: The state is architecturally per hart, but a matrix unit may hold several contexts: one context for one hart, several contexts for one hart, such as for an interactive and a real-time task, or contexts for several harts.
 Harts that share a unit have the same _N_ and RLEN.
-A context is only register contents, as no configuration state exists (<<ztt-datatypes>>); only loads and stores raise exceptions other than illegal-instruction exceptions, which are decided at decode (<<ztt-exceptions>>); a unit may access memory through its own path (<<ztt-memory-model>>); and register images do not depend on internal storage (<<ztt-register-images>>).
+A context is only register contents, as Ztt has no datatype-configuration state (<<ztt-datatypes>>); only loads and stores raise exceptions other than illegal-instruction exceptions, which are decided at decode (<<ztt-exceptions>>); a unit may access memory through its own path (<<ztt-memory-model>>); and register images do not depend on internal storage (<<ztt-register-images>>).
 A context can thus move between units, and software sees the configuration only through performance.
 <<ext:ssttctx>> specifies how contexts are bound to harts.
 
@@ -234,12 +241,9 @@ A context can thus move between units, and software sees the configuration only 
 [#norm:Ztt_accreg]#Each accumulator register holds _N_ {times} _N_ 32-bit elements.#
 [#norm:Ztt_R]#There are _R_ = 8 accumulator registers, or _R_ = 4 where ext:zttc[] is not implemented (<<ext:zttb>>).#
 
-NOTE: Attention keeps its output, _d_/__N__ accumulators for a head dimension _d_, in accumulators across all blocks of keys.
-Flash attention (<<ztt-example-flash>>) needs one more for the scores, one for their row sums, and another to compute the next block's scores while the current one completes, so eight accumulators hold an output of _d_ = 5__N__, or of _d_ = 6__N__ without the overlap.
-An attention that stores its scores in memory (<<ztt-example-attn-2p>>) holds nothing else in the pass that computes the output, so eight accumulators hold an output of _d_ = 8__N__, a head dimension of 128 at _N_ = 16.
-The backward pass (<<ztt-example-flash-bwd>>) holds two outputs, dK and dV, with S^T^ and dP^T^ in one pass, so eight accumulators hold _d_ = 3__N__; a larger head dimension recomputes the scores in further passes, and an implementation with a larger _N_ recomputes less.
-A larger head dimension computes its output in groups of columns and reloads the stored scores once per group, so _R_ sets the number of groups, not the head dimensions served.
-Eight hold the forward pass at the common head dimensions of 64 and 128 at _N_ = 16, the latter over stored scores; more would add state to every context and every context switch without benefit to the other kernels, which a 2 {times} 4 block of a matrix multiply already serves.
+NOTE: Attention sets the count: it keeps its output, _d_/__N__ accumulators for a head dimension _d_, in accumulators across all blocks of keys, beside those for the scores and their row sums.
+Eight hold the forward pass at the common head dimensions of 64 and 128 at _N_ = 16, the latter over stored scores, and the backward pass at _d_ = 3__N__ in one pass; a larger head dimension takes further passes (<<ztt-example-flash>>, <<ztt-example-attn-2p>>, <<ztt-example-flash-bwd>>).
+More would add state to every context and every context switch without benefit to the other kernels, which a 2 {times} 4 block of a matrix multiply already serves.
 ext:zttb[] alone has four, for a 2 {times} 2 block: it lacks the operations on accumulators that attention uses, and with short rows the accumulator registers are most of its state.
 
 [[ztt-mstatus]]
@@ -286,6 +290,7 @@ Software executes it where its use of Ztt state ends, so that the state is not s
 
 [#norm:Ztt_amenlenb]#The _XLEN_-bit-wide read-only CSR csr:amenlenb[] holds RLEN/8, the length in bytes of a row of a matrix register.#
 // OPEN: CSR address, in the unprivileged read-only range next to vlenb.
+The addresses of csr:amenlenb[] and csr:amerows[] are not yet allocated (<<ztt-open>>).
 
 NOTE: The value in csr:amenlenb[] is a design-time constant in any implementation.
 
@@ -693,6 +698,8 @@ It is the insn:mmacc[] or insn:mmaccn[] with the datatypes that `tc` selects (<<
 |===
 // OPEN: the datatype combinations of the short forms.
 
+The combinations of <<ztt-enc32-mm-table>> are provisional (<<ztt-open>>).
+
 A short form has no mnemonic of its own; an assembler selects it for an instruction that it encodes.
 
 NOTE: The 32-bit encodings serve the instructions that name no datatype and the most frequent of the others: a matrix-multiply kernel loads, clears, multiplies, and stores with 32-bit instructions.
@@ -728,6 +735,8 @@ The first word is laid out as an R-type instruction, with the destination and so
 ....
 // OPEN: zlop and zlmaj are the 64-bit major opcode, to be granted by Zl; Zl has not yet
 // defined its 64-bit formats, and whether zlop belongs to the opcode follows its 48-bit formats.
+
+The fields `zlop` and `zlmaj` stand for the 64-bit major opcode, which Zl has not yet allocated (<<ztt-open>>).
 
 [%autowidth,float="center",align="center",cols="<,<,<",options="header"]
 |===
@@ -838,6 +847,8 @@ Bits 38:37 are reserved without an immediate, and bits 63:61 where the second so
 // OPEN: the elementwise format is a proposal.  To confirm: t2 for a scalar operand, which
 // repeats a datatype that the operation implies; the split of the immediate; mod as a
 // value of fn; and the format of the reductions, which this format does not hold.
+
+The elementwise format is provisional, and the reductions have no encoding yet (<<ztt-open>>).
 
 [[ztt-enc64-ew-fig]]
 .Elementwise format.
@@ -1176,8 +1187,9 @@ A result depends only on the instruction and its operands, and is the same on ev
 [[ztt-arith-fp]]
 ==== Floating-Point Arithmetic
 
-// OPEN: whether a NaN of E5M2 with a mantissa of 01 is signaling; whether an infinite
-// result that is not an overflow raises a flag in a datatype without infinity.
+// DECIDED: every NaN of E5M2 is quiet, also the one with a mantissa of 01 (Ztt_fp_snan).
+// OPEN: whether an infinite result that is not an overflow raises a flag in a datatype
+// without infinity.
 
 A floating-point operation, one that names a floating-point datatype, follows IEEE 754-2019 cite:[ieee754-2019] as F does, for every datatype of <<ztt-type-code-table>>.
 
@@ -1188,7 +1200,7 @@ The matrix multiplies (<<ztt-matmul-numerics>>) and insn:mexp2[], insn:mrec[], a
 [#norm:Ztt_fp_tiny]#Tininess is detected after rounding.#
 [#norm:Ztt_fp_rod]#ROD rounds a result that is not exactly representable to the adjacent representable value whose least-significant significand bit is 1, and a result beyond the largest finite value to that value.#
 
-[#norm:Ztt_fp_snan]#A NaN of FP16, BF16, TF32, FP32, or FP64 is signaling if the most-significant bit of its mantissa is 0, as in F; the NaNs of E4M3, E5M2, and E8M0 are quiet.#
+[#norm:Ztt_fp_snan]#A NaN of FP16, BF16, TF32, FP32, or FP64 is signaling if the most-significant bit of its mantissa is 0, as in F; the NaNs of E4M3, E5M2, and E8M0 are quiet, whatever their mantissa.#
 A TF32 element is read with its 13 least-significant mantissa bits as zero, so a NaN whose payload lies only in those bits is an infinity.
 
 [#norm:Ztt_fp_flags]#An instruction accrues in csr:fflags[] the bitwise OR of the flags raised for its elements (<<ztt-fcsr>>).#
@@ -1279,9 +1291,14 @@ insn:mmacc[] reads both sources along _K_, by rows, as the matrix multiply of ex
 * A transposing load of B and insn:mmacc[] give the result of a form that multiplies by B, because the numerics depend only on _k_ (<<ztt-matmul-numerics>>).
 * Kernels, packing routines, and compilers carry over between ext:zvvmm[] and Ztt.
 
-insn:mmaccn[] serves only the attention backward pass (<<ztt-example-flash-bwd>>), which can be computed without it.
-In its split forms, K, Q, and dO are each the B of one product and the B^T^ of another, so that without it each is loaded twice, once transposed; a single pass, which eight accumulators hold for at most _d_ = 3__N__, computes dQ^T^ = K^T^ dS^T^ from the dS^T^ it holds, where without it dS^T^ is stored and reloaded as dS.
-It reads B by columns, which an implementation that reads both sources by rows executes at a fraction of the rate or with an added transpose unit, so it is a separate extension, defined for that kernel only: for its datatypes, at _K_ = _N_, and with no form that transposes A.
+insn:mmaccn[] multiplies by B as a register holds it, without a transposing load.
+Its motivating use is the attention backward pass (<<ztt-example-flash-bwd>>).
+In the split forms of that pass, K, Q, and dO are each the B of one product and the B^T^ of another, so that without insn:mmaccn[] each is loaded twice, once transposed; a single pass, which eight accumulators hold for at most _d_ = 3__N__, computes dQ^T^ = K^T^ dS^T^ from the dS^T^ it holds, where without it dS^T^ is stored and reloaded as dS.
+The instruction is sized by that use: it has the datatypes of that pass, _K_ = _N_, and no form that transposes A.
+Software may use it for any product that fits these forms.
+
+insn:mmaccn[] reads B by columns, which an implementation that reads both sources by rows executes at a fraction of the rate or with an added transpose unit.
+It is therefore a separate extension, and software that does not find it uses a transposing load and insn:mmacc[].
 Sources narrower than 16 bits do not fit the register model: the _W_ products of a sub-dot-product (<<ztt-matmul-numerics>>) would take their elements of B from _W_ rows instead of one 16-bit container, and a B of _K_ > _N_ rows would not be a register operand.
 Other sources of 16 bits or more would fit, but no kernel needs them in registers in both orientations; for operands from memory, a transposing load and insn:mmacc[] serve every datatype.
 ====
@@ -1355,6 +1372,7 @@ Mixed widths fit the register model unchanged: the narrower source occupies the 
 // has no type token, belong to the `ofp8` extensions.
 
 insn:mmaccs[] is provided by the block-scaled matrix-multiply extensions (<<ztt-ext-mx>>).
+Its name, the `.b16` suffix, and the widths of `r1` and `r2` are provisional (<<ztt-open>>).
 
 [#norm:Ztt_mx_bs]#The field `bs` selects the block size: 32 columns if `bs` = 0, and 16 columns if `bs` = 1, which is written `mmaccs.b16` in assembly.#
 [#norm:Ztt_mx_blocks]#The _K_ columns of a source form consecutive blocks, the last of which is shorter if _K_ is not a multiple of the block size.#
@@ -1799,18 +1817,16 @@ The examples of this section use register groups, and so require ext:zttg[]; the
 [[ztt-portability]]
 ==== Portability
 
-<<ztt-compat>> states which software executes on which implementation; this section describes how software for ext:zttb[] is written.
-It reads the row length from csr:amenlenb[] and _N_ from csr:amerows[], and steps the inner dimension by the row length.
+Software for ext:zttb[] reads the row length from csr:amenlenb[] and _N_ from csr:amerows[], and steps the inner dimension by the row length.
 
-The part indices, slot indices, and destination registers of a conversion are fixed in the code, so software that converts between accumulator and matrix registers has one sequence for each ratio of RLEN to _N_ that it supports.
+The part indices, slot indices, and destination registers of a conversion are fixed in the code, which makes a sequence that converts between accumulator and matrix registers specific to one ratio of RLEN to _N_ (<<ztt-compat>>).
 The sequence for RLEN = 16__N__ is the one that executes on ext:zttc[].
 A result that goes to memory needs no such sequence: a conversion between accumulator registers and an accumulator store do not depend on the ratio.
 
-NOTE: For the datatypes of ext:zttb[], the extensions above it add shorter sequences, not results that ext:zttb[] cannot compute.
+NOTE: Software that is to execute on every implementation has one code path that uses ext:zttb[] only, with a conversion sequence for each ratio, and selects faster paths by the extensions that the implementation reports.
+For the datatypes of ext:zttb[], such a path computes every result of the other extensions, in a longer sequence:
 insn:mmaccn[] is insn:mmacc[] on a second source loaded by a transposing load, an operation on accumulators is an accumulator store, the operation on matrix registers, and an accumulator load, and a matrix multiply on register groups is two or four on single registers.
-Software can thus have one code path for ext:zttb[] and select faster ones by the extensions that an implementation reports.
-The datatypes are the exception: a matrix multiply with TF32 or FP32 sources requires ext:zttg[], and the extensions that add datatype combinations depend on ext:zttc[] or ext:zttg[] (<<ztt-acc64-table>>, <<ztt-mx-table>>).
-Software that uses them has no code path for ext:zttb[].
+Software that uses TF32 or FP32 sources, or an extension that adds datatype combinations, has no code path for ext:zttb[].
 The extensions are separate because a column read of a source and access to the accumulators from the elementwise datapath are costly in a small matrix unit; which extension an execution environment provides is for a profile to state.
 
 [[ztt-cc]]
@@ -1999,6 +2015,7 @@ The third pass computes the exponentials again instead of loading them stored by
 The following code computes O = softmax(__s__ Q K^T^) V for a block of up to _N_ query rows in BF16, with a head dimension _d_ = 4__N__, in one pass over _L_ keys and values, as the forward pass of FlashAttention-2.
 For each block of up to _N_ keys, it raises the row maxima _m_, rescales the row sums _l_ and the output by α = 2^__a__^ for _a_ = __m__~old~ − __m__~new~, and adds the new block's contributions; it divides by _l_ once at the end.
 The output stays in four accumulators, the scores use a fifth, and the row sums a sixth; α and 1/__l__ scale them as column broadcasts.
+A further accumulator can compute the next block's scores while the current block completes, so eight accumulators hold an output of _d_ = 5__N__ with this overlap, and of _d_ = 6__N__ without it.
 A column broadcast reads only column 0 of its tile, so α and 1/__l__ are computed in the first register of their tiles alone.
 Partial-tile loads and stores (<<ztt-memory-partial>>) bound the query rows and the last block of keys; the scores of the keys past _L_, which the zero fill leaves at 0, are set to negative infinity.
 
@@ -2511,6 +2528,32 @@ include::ztt-insns/msa-st.adoc[]
 include::ztt-insns/mss-st.adoc[]
 
 include::ztt-insns/mzero.adoc[]
+
+[[ztt-open]]
+=== Open Items
+
+The rules and encodings of <<ztt-open-table>> are not settled.
+Where this chapter states a rule for one of them, the rule is provisional.
+
+[[ztt-open-table]]
+.Open items.
+[%autowidth,float="center",align="center",cols="<,<,<",options="header"]
+|===
+|Item |Section |Status
+|Ratios of RLEN to _N_ in ext:zttb[] |<<ext:zttb>> |The list 16__N__, 8__N__, 4__N__, 2__N__ is provisional.
+|Minimum _N_ |<<ztt-params>> |_N_ is a multiple of 4; a minimum is not set.
+|CSR addresses |<<ztt-amenlenb>>, <<ztt-amerows>> |Not allocated.
+|Short forms of the matrix multiplies |<<ztt-enc32-mm-table>> |The datatype combinations are provisional.
+|64-bit major opcode |<<ztt-encoding-64>> |`zlop` and `zlmaj` are placeholders: Zl has not defined its 64-bit formats.
+|Elementwise format |<<ztt-enc64-ew-fig>> |A proposal. To confirm: `t2` for a scalar operand, the split of the immediate, and `mod` as a value of `fn`. The reductions have no encoding.
+|Accumulator pairs |<<ztt-ops-acc>>, <<ztt-ops-reduce>> |Whether the elementwise operations and the reductions take accumulator pairs. With an accumulator operand, this chapter defines them for INT32, UINT32, and FP32 only.
+|Reserved value in csr:frm[] |<<ztt-rounding>>, <<ztt-legality>> |Whether an instruction with a dynamic rounding mode traps. The chapter reserves the behavior, as F does; the instruction pages raise an illegal-instruction exception.
+|Infinite result in a datatype without infinity |<<ztt-saturation>> |Whether an infinite result that is not an overflow raises a flag.
+|insn:mmaccs[] |<<ztt-ops-mmaccs>> |The name, the `.b16` suffix, and the widths of `r1` and `r2` are provisional. Whether E2M3 and E3M2 belong to the `ofp8` extensions is open. The instruction has no page.
+|Conversions of whole registers |<<ztt-ops-mcvt>> |Forms that convert a whole register of elements narrower than 16 bits to or from an accumulator are not defined.
+|Encoding map |<<ztt-encoding-map>> |Not written.
+|Instruction pages |<<ztt-insns>> |Present for some instructions only.
+|===
 
 [[ztt-encoding-map]]
 === Encoding Map
