@@ -176,7 +176,7 @@ Implementing any of them adds accumulator pairs (<<ztt-acc-layout>>) and the `e6
 |Extension |Dependencies |A and B |C
 |Zttfp64mm |ext:zttg[], ext:d[] |FP64 |FP64
 |Zttfp32fp64mm |ext:zttg[], ext:d[] |TF32, FP32 |FP64
-|Ztti16i64mm |ext:zttc[] |INT16, UINT16 |INT64, UINT64
+|Ztti16i64mm |ext:zttb[] |INT16, UINT16 |INT64, UINT64
 |===
 
 NOTE: The extensions are separate so that an implementation can provide FP64 matrix multiplication without 64-bit integer accumulation, or the reverse.
