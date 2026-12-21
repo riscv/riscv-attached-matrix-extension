@@ -47,7 +47,7 @@ ext:zttn[] adds the matrix multiply by B, which reads its second source by colum
 ext:ztt[] comprises the three modules.
 
 [[ztt-ext-figure]]
-.The extensions of the Ztt family and their operands. An arrow points to the extension that depends on its origin; ext:zttg[] depends on ext:zttb[] only, and ext:zttn[] is drawn for its single-register forms (_G_ = 1), which depend on ext:zttc[], and its register-group forms (_G_ > 1), which also depend on ext:zttg[]. Registers are drawn by rows and columns, a matrix register with 16-bit elements.
+.The extensions of the Ztt family and their operands. Solid boxes are extensions and dashed boxes combinations; an arrow points to the configuration that adds a module to its origin. The panels show ext:zttb[] at RLEN = 4__N__, ext:zttb[] with ext:zttg[], ext:zttc[], and ext:zttc[] with ext:zttg[]. Registers are drawn by rows and columns.
 image::ztt-extensions.svg[align="center",scaledwidth=90%]
 
 [[ztt-ext-table]]
