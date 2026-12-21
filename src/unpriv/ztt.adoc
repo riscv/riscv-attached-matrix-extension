@@ -1303,6 +1303,13 @@ Transposing loads supply A^T^ and B^T^ (<<ztt-memory-addressing>>).
 [#norm:Ztt_mmacc_shape]#A and B are the _N_ {times} _K_ matrices held by their operands (<<ztt-groups>>).#
 [#norm:Ztt_mmacc_k]#The two source operands have the same number of columns, _K_ (<<ztt-enc-columns>>).#
 
+NOTE: In the usual notation, a matrix multiply computes an _M_ {times} _N_ C from an _M_ {times} _K_ A and a _K_ {times} _N_ B.
+In Ztt, _M_ = _N_, the side of an accumulator register, and B is held as its transpose, an _N_ {times} _K_ operand.
+Only _K_ varies: a source of one register holds RLEN/__w__ columns of _w_-bit elements, and a group of two or four registers twice or four times as many (<<ztt-columns-table>>).
+With RLEN = 16__N__, _K_ is thus _N_ for 16-bit, 2__N__ for 8-bit, 4__N__ for 4-bit, and 8__N__ for 2-bit sources in one register, and up to four times that in a group.
+A multiply is square, with _M_ = _N_ = _K_, when `kc` = 0: for 16-bit sources in one register, 32-bit sources in two, and 64-bit sources in four.
+With RLEN < 16__N__, ext:zttb[] reduces _K_ in proportion and leaves _M_ and _N_ unchanged.
+
 [#norm:Ztt_mmaccn]#insn:mmaccn[] computes C {leftarrow} C + A {times} B, where A and B are the _N_ {times} _N_ matrices held by their operands, of the 16-bit and 32-bit floating-point datatypes of <<ztt-mmacc-table>>.#
 It is provided by ext:zttn[] (<<ext:zttn>>).
 
