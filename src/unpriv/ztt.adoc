@@ -1856,7 +1856,8 @@ NOTE: Software that is to execute on every implementation has one code path that
 For the datatypes of ext:zttb[], such a path computes every result of the other extensions, in a longer sequence:
 insn:mmaccn[] is insn:mmacc[] on a second source loaded by a transposing load, an operation on accumulators is an accumulator store, the operation on matrix registers, and an accumulator load, and a matrix multiply on register groups is two or four on single registers.
 Software whose matrix multiplies have TF32 or FP32 sources has a code path for ext:zttb[] only with ext:zttg[], and software that uses an extension that depends on ext:zttc[] has none.
-The extensions are separate because a column read of a source and access to the accumulators from the elementwise datapath are costly in a small matrix unit; which extension an execution environment provides is for a profile to state.
+The modules are separate because a column read of a source and access to the accumulators from the elementwise datapath are costly in a small matrix unit.
+A profile states which modules an execution environment provides, and software written for that profile needs no code path without them.
 
 [[ztt-cc]]
 ==== Calling Convention
