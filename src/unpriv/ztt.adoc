@@ -87,7 +87,7 @@ Software for ext:zttb[] thus executes unchanged on every implementation of ext:z
 
 The datatype combinations are not implied by an extension of <<ztt-ext-table>>: software tests separately for ext:f[] and ext:d[], and for each extension that adds datatype combinations.
 
-Software that executes on several implementations computes the same results on each, except for floating-point matrix multiplies, whose roundings depend on RLEN and on implementation-defined parameters (<<ztt-matmul-numerics>>), and for insn:mexp2[], insn:mrec[], and insn:mrsqrt[], whose inexact results are implementation-defined (<<ztt-ops-mexp2>>).
+Software that executes on several implementations computes the same results on each, except for floating-point matrix multiplies, whose roundings depend on RLEN, on implementation-defined parameters, and on the source groups (<<ztt-matmul-numerics>>), and for insn:mexp2[], insn:mrec[], and insn:mrsqrt[], whose inexact results are implementation-defined (<<ztt-ops-mexp2>>).
 
 Compatibility concerns code; register state does not carry over, as the sizes of the registers depend on _N_ and RLEN, and the number of accumulator registers on the extension (<<ztt-params>>).
 
@@ -1216,15 +1216,12 @@ A partial-tile load writes zero to them (<<ztt-memory-partial>>).
 A floating-point matrix multiply updates element (_i_, _j_) of C with the _K_ products of element (_i_, _k_) of A and element (_j_, _k_) of B.
 
 [#norm:Ztt_num_sdp]#Consecutive products form sub-dot-products of _W_ products, where _W_ is 16 divided by the larger source element width, or 1 when that width is 16 bits or more.#
-[#norm:Ztt_num_steps]#Consecutive sub-dot-products form steps of RLEN/16 sub-dot-products.
-The result is that of applying the steps one at a time, in increasing order of _k_.#
-
-[#norm:Ztt_num_group]#Within a step, the sub-dot-products are partitioned into consecutive groups of _P_, where _P_ is an implementation-defined power of two that divides RLEN/16.
+[#norm:Ztt_num_group]#The _D_ = _K_/__W__ sub-dot-products of the instruction are partitioned into consecutive groups of _P_, where _P_ is an implementation-defined power of two that divides _D_.
+A group may span the registers of a source group.
 Each group is reduced to a partial sum _S_ according to an implementation-defined parameter `psm`:#
 
 * [#norm:Ztt_num_psm0]#If `psm` = 0, _S_ is exact.#
-* [#norm:Ztt_num_psm1]#If `psm` = 1, _S_ is formed by an implementation-defined non-exact reduction of the group's products, which may also take C~__i__,__j__~ as an addend.
-The implementation discloses the algorithm, the values of its parameters, and whether the reduction takes C~__i__,__j__~.#
+* [#norm:Ztt_num_psm1]#If `psm` = 1, _S_ is formed by an implementation-defined non-exact reduction of the group's products, which may also take C~__i__,__j__~ as an addend.#
 
 [#norm:Ztt_num_rnd]#Before it is accumulated, _S_ is treated according to an implementation-defined parameter `rnd`:#
 
@@ -1233,21 +1230,41 @@ The implementation discloses the algorithm, the values of its parameters, and wh
 * [#norm:Ztt_num_rnd_xct]#If `rnd` = `xct`, _S_ is not rounded.#
 
 [#norm:Ztt_num_acc]#Each group then updates the element as C~__i__,__j__~ {leftarrow} round~rm~(C~__i__,__j__~ + _S_), rounding as selected by `rm`.#
-[#norm:Ztt_num_order]#The groups of a step update the element one at a time, in increasing order of _k_, so each group uses the C~__i__,__j__~ that the preceding group wrote.#
+[#norm:Ztt_num_order]#The groups update the element one at a time, in increasing order of _k_, so each group uses the C~__i__,__j__~ that the preceding group wrote.#
 [#norm:Ztt_num_sat]#With `sat` = 1, every value that the model rounds to the datatype of C, which is _S_ when `rnd` is `rm` and each update of C~__i__,__j__~, is saturated (<<ztt-saturation>>) before it is used.#
 [#norm:Ztt_num_acc_c]#When the reduction takes C~__i__,__j__~, _S_ already includes it, `rnd` is `xct`, and the group updates the element as C~__i__,__j__~ {leftarrow} round~rm~(_S_).#
 
-[#norm:Ztt_num_disclose]#An implementation discloses its (_P_, `psm`, `rnd`) for each combination of source element widths and C datatype that it supports.
-The disclosed values apply to every datatype combination with those widths.#
+[#norm:Ztt_num_disclose]#An implementation discloses its (_P_, `psm`, `rnd`) for each combination of source element widths, C datatype, and _D_ that it supports.
+The disclosed values apply to every datatype combination with those widths and that _D_.#
+
+[#norm:Ztt_num_disclose_sail]#For each combination with `psm` = 1, the implementation discloses the reduction as a SAIL fragment that defines `ztt_disclosed_reduce_group` (<<ztt-reduce-group-sail>>) for every group length that can occur, and states whether the reduction takes C~__i__,__j__~.#
+
+[[ztt-reduce-group-sail]]
+.Interface of a disclosed reduction.
+[source,sail]
+----
+/* products: the exact products of one group, in increasing order of k.
+   c:        Some(C(i, j)) if the disclosed reduction takes it, else None().
+   g_len:    the sub-dot-products of the group, 1 <= g_len <= P.
+   w1, w2:   the source element widths; d: the D of the instruction.
+   The types are those of the Zvvmm model. */
+val ztt_disclosed_reduce_group :
+  (list(fp_internal), option(fp_internal), fp_fmt, fp_fmt, fp_fmt,
+   int, int, int, int) -> fp_internal
+----
+
+NOTE: _D_ grows with the source groups, and different values of _D_ may select different parameters, so a matrix multiply over groups of registers need not give the result of the sequence of matrix multiplies over their single registers.
+It does when both use the same parameters and _P_ does not exceed the _D_ of single registers.
 
 [#norm:Ztt_num_special]#Special values are handled as if each product were exact and each sum and rounding of the model were the corresponding IEEE 754 operation: an invalid product or sum, or a NaN source, produces the canonical NaN.#
 [#norm:Ztt_num_flags]#The flags accrued in csr:fflags[] are the bitwise OR of the flags raised by the operations of the model, in any order.#
 
 NOTE: An implementation that aligns C~__i__,__j__~ with the products and rounds once is described by `psm` = 0 and `rnd` = `xct` when its alignment loses no bits.
 When the alignment truncates bits of the products or of C~__i__,__j__~, the bits lost depend on the exponent of C~__i__,__j__~, so that the result is not that of forming _S_ first; `psm` = 1 with C~__i__,__j__~ in the reduction describes it.
-Either way, one rounding spans at most one step.
+Either way, one rounding spans at most one group.
 
-NOTE: _P_, `psm`, and `rnd` are the parameters `G`, `psm`, and `rnd` of the floating-point matrix multiplies of ext:zvvmm[], with `rm` in place of `frm`, so a disclosure for ext:zvvmm[] is also one for Ztt.
+NOTE: _P_, `psm`, and `rnd` are the parameters `G`, `psm`, and `rnd` of the floating-point matrix multiplies of ext:zvvmm[], with `rm` in place of `frm`, and _D_ corresponds to `KLEN` {times} `LMUL`.
+An entry of a disclosure for ext:zvvmm[] is thus also one for Ztt with the same source widths, C datatype, and _D_, and its SAIL fragment defines `ztt_disclosed_reduce_group`.
 A `psm` = 1 reduction that takes C~__i__,__j__~ has no counterpart in ext:zvvmm[].
 
 [[ztt-exceptions]]
