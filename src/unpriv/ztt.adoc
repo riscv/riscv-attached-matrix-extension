@@ -148,9 +148,12 @@ Its FP16 and BF16 sources are single registers; its TF32 and FP32 sources are gr
 
 // Candidate subextensions, one subsection each with dependencies, instruction list,
 // and Included-in references:
-// - mixed-width matrix multiply: sources of different element widths, the narrower
-//   source using the smaller register group so that both have the same K; it
-//   depends on ext:zttg[];
+// - mixed-width matrix multiply: sources of different element widths with the same
+//   K, the narrower source holding half or a quarter of a register (a slot of the
+//   instruction's columns, its index in bits 38:37); it depends on ext:zttb[], and
+//   with ext:zttg[] the wider source may also be a group, the narrower one then a
+//   register or a fraction of one; open: a mixed-width block-scaled multiply
+//   competes with insn:mmaccs[] for bits 38:37;
 // - quantization primitives (decision 15);
 // - row moves to and from V, requiring a vector extension (decision 16).
 
