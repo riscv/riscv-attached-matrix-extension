@@ -196,8 +196,8 @@ Blocks of 16 elements are also in use.
 [%autowidth,float="center",align="center",cols="<,<,^,<,<",options="header"]
 |===
 |Extension |Dependencies |Block size |A and B |C
-|Zttxofp8fp32mm |ext:zttc[], ext:f[] |32 |E2M3, E3M2, E4M3, E5M2 |FP32
-|Zttxofp4fp32mm |ext:zttc[], ext:f[] |32 |E2M1 |FP32
+|Zttxofp8fp32mm |ext:zttb[], ext:f[] |32 |E2M3, E3M2, E4M3, E5M2 |FP32
+|Zttxofp4fp32mm |ext:zttb[], ext:f[] |32 |E2M1 |FP32
 |Zttxnofp8fp32mm |Zttxofp8fp32mm |16 |E2M3, E3M2, E4M3, E5M2 |FP32
 |Zttxnofp4fp32mm |Zttxofp4fp32mm |16 |E2M1 |FP32
 |===
@@ -1403,6 +1403,8 @@ Its name, the `.b16` suffix, and the widths of `r1` and `r2` are provisional (<<
 
 [#norm:Ztt_mx_bs]#The field `bs` selects the block size: 32 columns if `bs` = 0, and 16 columns if `bs` = 1, which is written `mmaccs.b16` in assembly.#
 [#norm:Ztt_mx_blocks]#The _K_ columns of a source form consecutive blocks, the last of which is shorter if _K_ is not a multiple of the block size.#
+
+NOTE: Where _K_ is smaller than the block size, as in ext:zttb[] with short rows, a block of the data spans several instructions, and each of them names the scales of that block.
 
 The scales are read from matrix registers that the instruction implies.
 [#norm:Ztt_mx_regs]#The field `ss` selects a pair of scale registers: `m0` for the scales of A and `m1` for those of B if `ss` = 0, and `m2` and `m3` if `ss` = 1.#
