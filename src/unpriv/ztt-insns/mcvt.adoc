@@ -75,10 +75,10 @@ Arguments::
 |===
 
 Column Field::
-[#norm:mcvt_kc]#`kc` gives _C_ = 2^`kc`^{nbsp}{times}{nbsp}RLEN/16, the number of columns of both operands.
+[#norm:mcvt_kc]#`kc` gives 2^`kc`^{nbsp}{times}{nbsp}__T__ = 2^`kc`^{nbsp}{times}{nbsp}RLEN/16, the number of columns of both operands.
 A matrix-register operand of element width _w_ occupies _G_ = 2^`kc`^{nbsp}{times}{nbsp}__w__/16 registers.#
 +
-* With an accumulator operand, `kc` is 0: _C_ is RLEN/16, the columns of the part that `sd` or `s1` of the accumulator operand selects, or _N_ between two accumulator registers.
+* With an accumulator operand, `kc` is 0: the operands hold _T_ = RLEN/16 columns, the columns of the part that `sd` or `s1` of the accumulator operand selects, or _N_ between two accumulator registers.
 * With `kc` = 0, a matrix-register operand narrower than 16 bits is a slot (_G_ < 1), selected by `sd` or `s1`; wider operands occupy _w_/16 registers.
 * With `kc` > 0, both operands are matrix registers of 16 bits or narrower, and each _G_ is 1, 2, or 4.
 * `sd` and `s1` are otherwise 0 for an operand that is neither a slot nor a part.

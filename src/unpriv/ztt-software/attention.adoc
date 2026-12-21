@@ -1,0 +1,310 @@
+[[ztt-example-flash]]
+==== Example: Flash Attention
+
+The following code computes O = softmax(__s__ Q K^T^) V for a block of up to _N_ query rows in BF16, with a head dimension _d_ = 4__N__, in one pass over _L_ keys and values, as the forward pass of FlashAttention-2.
+For each block of up to _N_ keys, it raises the row maxima _m_, rescales the row sums _l_ and the output by α = 2^__a__^ for _a_ = __m__~old~ − __m__~new~, and adds the new block's contributions; it divides by _l_ once at the end.
+The output stays in four accumulators, the scores use a fifth, and the row sums a sixth; α and 1/__l__ scale them as column broadcasts.
+A further accumulator can compute the next block's scores while the current block completes, so eight accumulators hold an output of _d_ = 5__N__ with this overlap, and of _d_ = 6__N__ without it.
+The code uses operations on accumulators and register groups, and so requires ext:zttc[] and ext:zttg[], with ext:f[]; it also uses insn:minu[] of ext:zbb[].
+A column broadcast reads only column 0 of its tile, so α and 1/__l__ are computed in the first register of their tiles alone.
+Partial-tile loads and stores (<<ztt-memory-partial>>) bound the query rows and the last block of keys; the scores of the keys past _L_, which the zero fill leaves at 0, are set to negative infinity.
+
+[source,asm]
+----
+# a0: &Q[i][0]   a1: ldq   a2: &K[0][0]   a3: ldk   a4: &V[0][0]   a5: ldv
+# a6: &O[i][0]   a7: L > 0   s0: ldo   (leading dimensions in elements, below 2^32)
+# s1: s log2(e) in FP32, for the scale s of the scores   s2: query rows, at most N
+
+        csrr        t0, amerows         # N
+        csrr        t1, amenlenb        # 2N
+        mul         t2, t1, a3          # N rows of K
+        mul         t3, t1, a5          # N rows of V
+        slli        t5, s2, 32          # descriptor, XLEN = 64: s2 rows
+        or          t5, t5, a1
+        mls.pst.e16 m0x4, (a0), t5      # Q: s2 rows, 4N columns
+        li          t4, 0xff800000      # -infinity
+        mfill.e32   m26, t4
+        mfill.e32   m27, t4             # m26x2: -infinity
+        mmv         m16x2, m26x2        # m16x2: running row maxima
+        mid.col.e32 m24x2               # m24x2: column numbers
+        li          t4, 0x3f800000      # 1.0
+        mfill.e32   m20, t4
+        mfill.e32   m21, t4             # m20x2: ones
+        mzero       acc0
+        mzero       acc1
+        mzero       acc2
+        mzero       acc3                # acc0 to acc3: output
+        mzero       acc5                # row sums
+
+1:      minu        t5, a7, t0          # keys of this block (Zbb)
+        slli        t5, t5, 32
+        or          t4, t5, a3
+        mls.pst.e16 m4x4, (a2), t4      # up to N keys
+        add         a2, a2, t2
+        slli        t5, t5, 16          # the keys as a column count
+        or          t5, t5, a5
+        mls.ptst.e16 m8, (a4), t5       # V^T: N columns of up to N values
+        add         t6, a4, t1
+        mls.ptst.e16 m9, (t6), t5
+        add         t6, t6, t1
+        mls.ptst.e16 m10, (t6), t5
+        add         t6, t6, t1
+        mls.ptst.e16 m11, (t6), t5
+        add         a4, a4, t3
+        mzero       acc4
+        mmacc       acc4.fp32, m0x4.bf16, m4x4.bf16 # scores, K = 4N
+        mmul        acc4.fp32, acc4.fp32, s1
+        bge         a7, t0, 2f                      # a full block of keys
+        mfill.e32   m28, a7
+        mfill.e32   m29, a7
+        mcmpge      m28.uint32, m24.uint32, m28.uint32  # c >= keys left
+        mcmpge      m29.uint32, m25.uint32, m29.uint32
+        mand        m28.uint32, m28.uint32, m26.uint32
+        mand        m29.uint32, m29.uint32, m27.uint32
+        madd        acc4.fp32, acc4.fp32, m28x2.fp32    # -infinity for the keys past L
+2:      mmv         m18, m16                        # old row maxima
+        mredmax.row m16x2.fp32, acc4.fp32           # new row maxima
+        mcvt        m12x2.fp32, acc4.fp32
+        msub        m18.fp32, m18.fp32, m16.fp32
+        mexp2       m18.fp32, m18.fp32              # alpha in column 0, 0 for the first block
+        msub        m12.fp32, m12.fp32, m16.fp32
+        msub        m13.fp32, m13.fp32, m17.fp32
+        mexp2       m12.fp32, m12.fp32              # P
+        mexp2       m13.fp32, m13.fp32
+        mmul.col    acc5.fp32, acc5.fp32, m18x2.fp32
+        mmacc       acc5.fp32, m12x2.fp32, m20x2.fp32   # l = alpha l + row sums of P
+        mmul.col    acc0.fp32, acc0.fp32, m18x2.fp32
+        mmul.col    acc1.fp32, acc1.fp32, m18x2.fp32
+        mmul.col    acc2.fp32, acc2.fp32, m18x2.fp32
+        mmul.col    acc3.fp32, acc3.fp32, m18x2.fp32
+        mcvt        m22.bf16, m12x2.fp32
+        mmacc       acc0.fp32, m22.bf16, m8.bf16    # O = alpha O + P V
+        mmacc       acc1.fp32, m22.bf16, m9.bf16
+        mmacc       acc2.fp32, m22.bf16, m10.bf16
+        mmacc       acc3.fp32, m22.bf16, m11.bf16
+        sub         a7, a7, t0
+        bgtz        a7, 1b
+
+        mcvt        m12x2.fp32, acc5.fp32
+        mrec        m12.fp32, m12.fp32              # 1/l in column 0
+        mmul.col    acc0.fp32, acc0.fp32, m12x2.fp32   # O / l
+        mmul.col    acc1.fp32, acc1.fp32, m12x2.fp32
+        mmul.col    acc2.fp32, acc2.fp32, m12x2.fp32
+        mmul.col    acc3.fp32, acc3.fp32, m12x2.fp32
+        mcvt        acc0.bf16, acc0.fp32
+        mcvt        acc1.bf16, acc1.fp32
+        mcvt        acc2.bf16, acc2.fp32
+        mcvt        acc3.bf16, acc3.fp32
+        slli        t5, s2, 32
+        or          t5, t5, s0              # s2 rows
+        msa.pst.e16 acc0, (a6), t5          # O[i][0]
+        add         a6, a6, t1
+        msa.pst.e16 acc1, (a6), t5          # O[i][N]
+        add         a6, a6, t1
+        msa.pst.e16 acc2, (a6), t5          # O[i][2N]
+        add         a6, a6, t1
+        msa.pst.e16 acc3, (a6), t5          # O[i][3N]
+----
+
+Each block of keys takes six insn:mmacc[], one for the product Q K^T^, four for P V, and one for the row sums, five loads, and 17 other matrix instructions; a last block of fewer than _N_ keys takes seven more for its mask.
+The code uses 26 matrix registers and six accumulators.
+With a seventh accumulator, the scores of the next block are computed while the current block completes.
+For training, the forward pass also stores _m_ and 1/__l__ of each row from column 0 of m16x2 and m12x2, with insn:mss.ptst[] and a column count of 1, from which the backward pass (<<ztt-example-flash-bwd>>) recomputes P.
+
+For causal attention, the last block of keys of a block of queries holds the keys at the queries' own positions, and query _r_ of the block attends to keys 0 to _r_ of it.
+The scores of that block are masked, before insn:mredmax.row[], by adding negative infinity above the diagonal; the mask is built once, from the column numbers in m24x2 and the negative infinity in m26x2:
+
+[source,asm]
+----
+        mid.row.e32 m30x2
+        mcmpgt      m30.uint32, m24.uint32, m30.uint32  # c > r
+        mcmpgt      m31.uint32, m25.uint32, m31.uint32
+        mand        m30.uint32, m30.uint32, m26.uint32  # -infinity above the diagonal
+        mand        m31.uint32, m31.uint32, m27.uint32
+
+        # in the loop, for the last block of keys, after the scores are scaled:
+        madd        acc4.fp32, acc4.fp32, m30x2.fp32
+----
+
+Every row keeps the score of the block's first key, so its maximum stays finite.
+
+[[ztt-example-attn-2p]]
+==== Example: Attention in Two Passes
+
+Flash attention (<<ztt-example-flash>>) rescales its output and row sums in every block of keys, so that its scores never reach memory.
+The following code instead stores the scores of a block of queries and finds their maxima first, so that nothing is rescaled, at the cost of storing and loading two scratch tiles per block, and computes the same O for a head dimension _d_ = 8__N__:
+
+* Pass 1 computes S^T^ = K Q^T^, one key per row and one query per column, stores S^T^ in BF16, and reduces each block into the maximum _m_ of each query down its column.
+* Pass 2a computes P̃^T^, the exponentials 2^__x__^ of the elements _x_ of S^T^ − _m_, sums them elementwise, and stores them with a transposing store, so that each scratch tile holds P̃ with one query per row.
+A matrix multiply with an identity matrix (<<ztt-ops-const>>) transposes the sums, so that their row sums _l_ give 1/__l__ in column 0, where the column form of a broadcast reads it.
+* Pass 2b computes O = P̃ V in eight accumulators without rescaling, and scales by 1/__l__ once.
+Transposing loads supply V^T^, so that insn:mmacc[] computes P̃ (V^T^)^T^.
+
+Q is scaled by _s_ log~2~ e in advance, so no loop operates elementwise on an accumulator.
+The code uses register groups, a reduction of an accumulator, and operations on accumulators, and so requires ext:zttc[] and ext:zttg[], with ext:f[].
+The scratch buffers hold _L_ {times} _N_ BF16 elements each, as consecutive _N_ {times} _N_ tiles with a leading dimension of _N_.
+
+[source,asm]
+----
+# a0: &Q[i][0]   a1: ldq   a2: &K[0][0]   a3: ldk   a4: &V[0][0]   a5: ldv
+# a6: &O[i][0]   a7: L, a multiple of N   s0: ldo   (leading dimensions in elements)
+# s1: s log2(e) in BF16, for the scale s of the scores
+# s2: scratch for S^T   s3: scratch for P   (2LN bytes each)
+
+        csrr        t1, amenlenb        # 2N
+        srli        t0, t1, 1           # N, the leading dimension of the scratch tiles
+        mul         t4, t1, t0          # 2N^2 bytes, one scratch tile
+        slli        s5, t1, 2           # 4N BF16 elements are 8N bytes
+        mul         t2, t1, a3          # N rows of K
+        mul         t3, t1, a5          # N rows of V
+        mul         t5, a7, a3
+        slli        t5, t5, 1
+        add         t5, a2, t5          # &K[L][0]
+        mls.st.e16  m0x4, (a0), a1      # Q: N rows, 8N columns
+        add         t6, a0, s5
+        mls.st.e16  m4x4, (t6), a1
+        mmul        m0.bf16, m0.bf16, s1
+        mmul        m1.bf16, m1.bf16, s1
+        mmul        m2.bf16, m2.bf16, s1
+        mmul        m3.bf16, m3.bf16, s1
+        mmul        m4.bf16, m4.bf16, s1
+        mmul        m5.bf16, m5.bf16, s1
+        mmul        m6.bf16, m6.bf16, s1
+        mmul        m7.bf16, m7.bf16, s1
+        li          t6, 0xff800000      # -infinity
+        mfill.e32   m18, t6
+        mfill.e32   m19, t6             # m18x2: running maxima
+
+        mv          s4, s2              # pass 1: S^T = K Q^T, running maxima
+1:      mls.st.e16  m8x4, (a2), a3      # N keys
+        add         t6, a2, s5
+        mls.st.e16  m12x4, (t6), a3
+        add         a2, a2, t2
+        mzero       acc0
+        mmacc       acc0.fp32, m8.bf16, m0.bf16     # C[k][q] = sum of K[k][c] Q[q][c]
+        mmacc       acc0.fp32, m9.bf16, m1.bf16
+        mmacc       acc0.fp32, m10.bf16, m2.bf16
+        mmacc       acc0.fp32, m11.bf16, m3.bf16
+        mmacc       acc0.fp32, m12.bf16, m4.bf16
+        mmacc       acc0.fp32, m13.bf16, m5.bf16
+        mmacc       acc0.fp32, m14.bf16, m6.bf16
+        mmacc       acc0.fp32, m15.bf16, m7.bf16
+        mredmax.col m18x2.fp32, acc0.fp32           # m[k][q] = maximum of query q
+        mcvt        m20.bf16, acc0.fp32
+        mss.st.e16  m20, (s4), t0       # S^T tile
+        add         s4, s4, t4
+        bne         a2, t5, 1b
+        sub         t5, s4, s2
+        add         t5, s3, t5          # end of the scratch for P
+
+        mfill.e32   m22, x0
+        mfill.e32   m23, x0             # m22x2: sums
+        mv          a2, s2              # pass 2a: P^T = 2^(S^T - m), sums
+        mv          t6, s3
+2:      mls.st.e16  m20, (a2), t0
+        add         a2, a2, t4
+        mcvt        m16x2.fp32, m20.bf16
+        msub        m16.fp32, m16.fp32, m18.fp32
+        msub        m17.fp32, m17.fp32, m19.fp32
+        mexp2       m16.fp32, m16.fp32
+        mexp2       m17.fp32, m17.fp32
+        madd        m22.fp32, m22.fp32, m16.fp32
+        madd        m23.fp32, m23.fp32, m17.fp32
+        mcvt        m21.bf16, m16x2.fp32
+        mss.tst.e16 m21, (t6), t0       # P tile, one query per row
+        add         t6, t6, t4
+        bne         a2, s4, 2b
+
+        li          t6, 0x3f800000      # 1.0
+        mfill.e32   m24, t6
+        mfill.e32   m25, t6             # m24x2: ones
+        mid.row.e32 m28x2
+        mid.col.e32 m30x2
+        mcmpeq      m26.uint32, m28.uint32, m30.uint32
+        mcmpeq      m27.uint32, m29.uint32, m31.uint32
+        mand        m26.uint32, m26.uint32, m24.uint32
+        mand        m27.uint32, m27.uint32, m25.uint32  # m26x2: identity
+        mzero       acc0
+        mmacc       acc0.fp32, m26x2.fp32, m22x2.fp32   # transposed: one query per row
+        mcvt        m22x2.fp32, acc0.fp32
+        mzero       acc0
+        mmacc       acc0.fp32, m22x2.fp32, m24x2.fp32   # l_q along row q
+        mcvt        m22x2.fp32, acc0.fp32
+        mrec        m22.fp32, m22.fp32
+        mrec        m23.fp32, m23.fp32
+
+        mzero       acc0                # pass 2b: O = P V, from V^T
+        mzero       acc1
+        mzero       acc2
+        mzero       acc3
+        mzero       acc4
+        mzero       acc5
+        mzero       acc6
+        mzero       acc7
+3:      mls.st.e16  m20, (s3), t0       # P tile
+        add         s3, s3, t4
+        mls.tst.e16 m8, (a4), a5        # V^T: N columns of N values
+        add         t6, a4, t1
+        mls.tst.e16 m9, (t6), a5
+        add         t6, t6, t1
+        mls.tst.e16 m10, (t6), a5
+        add         t6, t6, t1
+        mls.tst.e16 m11, (t6), a5
+        add         t6, t6, t1
+        mls.tst.e16 m12, (t6), a5
+        add         t6, t6, t1
+        mls.tst.e16 m13, (t6), a5
+        add         t6, t6, t1
+        mls.tst.e16 m14, (t6), a5
+        add         t6, t6, t1
+        mls.tst.e16 m15, (t6), a5
+        add         a4, a4, t3
+        mmacc       acc0.fp32, m20.bf16, m8.bf16
+        mmacc       acc1.fp32, m20.bf16, m9.bf16
+        mmacc       acc2.fp32, m20.bf16, m10.bf16
+        mmacc       acc3.fp32, m20.bf16, m11.bf16
+        mmacc       acc4.fp32, m20.bf16, m12.bf16
+        mmacc       acc5.fp32, m20.bf16, m13.bf16
+        mmacc       acc6.fp32, m20.bf16, m14.bf16
+        mmacc       acc7.fp32, m20.bf16, m15.bf16
+        bne         s3, t5, 3b
+
+        mmul.col    acc0.fp32, acc0.fp32, m22x2.fp32   # O / l
+        mmul.col    acc1.fp32, acc1.fp32, m22x2.fp32
+        mmul.col    acc2.fp32, acc2.fp32, m22x2.fp32
+        mmul.col    acc3.fp32, acc3.fp32, m22x2.fp32
+        mmul.col    acc4.fp32, acc4.fp32, m22x2.fp32
+        mmul.col    acc5.fp32, acc5.fp32, m22x2.fp32
+        mmul.col    acc6.fp32, acc6.fp32, m22x2.fp32
+        mmul.col    acc7.fp32, acc7.fp32, m22x2.fp32
+        mcvt        acc0.bf16, acc0.fp32
+        mcvt        acc1.bf16, acc1.fp32
+        mcvt        acc2.bf16, acc2.fp32
+        mcvt        acc3.bf16, acc3.fp32
+        mcvt        acc4.bf16, acc4.fp32
+        mcvt        acc5.bf16, acc5.fp32
+        mcvt        acc6.bf16, acc6.fp32
+        mcvt        acc7.bf16, acc7.fp32
+        msa.st.e16  acc0, (a6), s0      # O[i][0]
+        add         a6, a6, t1
+        msa.st.e16  acc1, (a6), s0      # O[i][N]
+        add         a6, a6, t1
+        msa.st.e16  acc2, (a6), s0
+        add         a6, a6, t1
+        msa.st.e16  acc3, (a6), s0
+        add         a6, a6, t1
+        msa.st.e16  acc4, (a6), s0
+        add         a6, a6, t1
+        msa.st.e16  acc5, (a6), s0
+        add         a6, a6, t1
+        msa.st.e16  acc6, (a6), s0
+        add         a6, a6, t1
+        msa.st.e16  acc7, (a6), s0      # O[i][7N]
+----
+
+Per block of keys, the passes take the eight insn:mmacc[] of pass 1 and the eight of pass 2b, and 11 other matrix instructions besides loads and stores, none of which operates elementwise on an accumulator.
+Pass 2b holds only the output in accumulators, so eight cover _d_ = 8__N__ with the values read once.
+This suits implementations with eight resident accumulators; one with fewer, or a larger head dimension, computes the output in groups of columns, loading the P tiles once per group.
+
+NOTE: Scratch tiles in BF16 round the scores before the exponential, which the single-pass form does not; FP32 tiles avoid this at twice their traffic.
+Scaling Q in BF16 rounds the scaled queries.

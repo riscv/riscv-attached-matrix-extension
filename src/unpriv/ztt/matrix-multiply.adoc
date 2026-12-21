@@ -1,0 +1,175 @@
+[[ztt-ops-mmacc]]
+==== Matrix Multiplication
+
+A matrix multiply accumulates the product of two matrix operands into an accumulator register.
+Let A and B be the _N_ {times} _K_ matrices held by the two source operands, and let C be the _N_ {times} _N_ matrix held by the destination accumulator register.
+insn:mmacc[] updates each element C~__i__,__j__~ with the dot product of row _i_ of A and row _j_ of B.
+The source datatypes and register groups determine _K_; the shape of C is independent of _K_.
+
+[#norm:Ztt_mmacc]#insn:mmacc[] computes C {leftarrow} C + A {times} B^T^, where C is an accumulator register and A and B are matrix-register operands.#
+Transposing loads supply A^T^ and B^T^ (<<ztt-memory-addressing>>).
+
+[#norm:Ztt_mmacc_shape]#A and B are the _N_ {times} _K_ matrices held by their operands (<<ztt-groups>>).#
+[#norm:Ztt_mmacc_k]#The two source operands have the same number of columns, _K_ (<<ztt-enc-columns>>).#
+
+NOTE: In the usual notation, a matrix multiply computes an _M_ {times} _N_ C from an _M_ {times} _K_ A and a _K_ {times} _N_ B.
+In Ztt, _M_ = _N_, the side of an accumulator register, and B is held as its transpose, an _N_ {times} _K_ operand.
+Only _K_ varies: a source of one register holds RLEN/__w__ columns of _w_-bit elements, and a group of two or four registers twice or four times as many (<<ztt-columns-table>>).
+With RLEN = 16__N__, _K_ is thus _N_ for 16-bit, 2__N__ for 8-bit, 4__N__ for 4-bit, and 8__N__ for 2-bit sources in one register, and up to four times that in a group.
+A multiply is square, with _M_ = _N_ = _K_, when `kc` = 0: for 16-bit sources in one register, 32-bit sources in two, and 64-bit sources in four.
+With RLEN < 16__N__, ext:zttb[] reduces _K_ in proportion and leaves _M_ and _N_ unchanged.
+
+[#norm:Ztt_mmaccn]#insn:mmaccn[] computes C {leftarrow} C + A {times} B, where A and B are the _N_ {times} _N_ matrices held by their operands, of the 16-bit and 32-bit floating-point datatypes of <<ztt-mmacc-table>>.#
+It is provided by ext:zttn[] (<<ext:zttn>>).
+
+NOTE: insn:mmacc[] reads both sources along _K_, by rows, as the matrix multiply of ext:zvvmm[] does, so a transposing load of B and insn:mmacc[] give the result of a form that multiplies by B.
+insn:mmaccn[] multiplies by B as a register holds it, and reads B by columns.
+Software that does not find ext:zttn[] uses a transposing load and insn:mmacc[].
+
+insn:mmaccs[] is the form of insn:mmacc[] for sources with a scale per block (<<ztt-ops-mmaccs>>).
+
+[[ztt-mmacc-types]]
+===== Datatypes and Accumulation
+
+[#norm:Ztt_mmacc_spec]#The destination specifier names the datatype of C, which is both read and written; the source specifiers name the datatypes of A and B.#
+Widening is expressed by these datatypes alone:
+
+[source,asm]
+----
+mmacc    acc2.fp32, m0.e4m3, m4.e5m2          # FP8 into FP32, rounding mode DYN
+mmacc    acc1.int32, m0x2.uint8, m2x2.int8    # K = 4N
+mmacc    acc0.fp32, m0.bf16, m8.bf16, rne    # rounding mode RNE
+----
+
+[#norm:Ztt_mmacc_combos]#Ztt supports the datatype combinations of <<ztt-mmacc-table>>, in which A and B have the same element width and may otherwise differ.
+Other combinations raise an illegal-instruction exception unless an extension supports them.#
+TF32 and FP32 sources occupy two registers each, and so require ext:zttg[] (<<ext:zttg>>).
+
+[[ztt-mmacc-table]]
+.Matrix-multiply datatype combinations.
+[%autowidth,float="center",align="center",cols="<,<",options="header"]
+|===
+|A and B |C
+|INT2, UINT2 |INT32, UINT32
+|INT4, UINT4 |INT32, UINT32
+|INT8, UINT8 |INT32, UINT32
+|INT16, UINT16 |INT32, UINT32
+|E2M1 |FP32
+|E2M3, E3M2, E4M3, E5M2 |FP32
+|FP16, BF16 |FP32
+|TF32, FP32 |FP32
+|===
+
+[#norm:Ztt_mmacc_int]#For integer datatypes, C is replaced by the exact sum of C and the products, reduced modulo 2^__n__^, where _n_ is the width of the datatype of C; `rm` and `sat` values other than 0 are reserved.#
+[#norm:Ztt_mmacc_fp]#For floating-point datatypes, C is computed as specified in <<ztt-matmul-numerics>>, which applies `rm` and `sat`.#
+
+With a 64-bit accumulation extension (<<ztt-ext-acc64>>), insn:mmacc[] also accumulates into an accumulator pair, with the datatype combinations of <<ztt-acc64-table>>.
+
+
+The combinations in use by common kernels, and the extensions that provide them, are listed in <<ztt-mmacc-uses>>.
+
+[[ztt-matmul-numerics]]
+===== Matrix-Multiply Numerics
+
+A floating-point matrix multiply updates element (_i_, _j_) of C with the _K_ products of element (_i_, _k_) of A and element (_j_, _k_) of B.
+
+[#norm:Ztt_num_sdp]#Consecutive products form sub-dot-products of _W_ products, where _W_ is 16 divided by the larger source element width, or 1 when that width is 16 bits or more.#
+[#norm:Ztt_num_group]#The _D_ = _K_/__W__ sub-dot-products of the instruction are partitioned into consecutive groups of _P_, where _P_ is an implementation-defined power of two that divides _D_.
+A group may span the registers of a source group.
+Each group is reduced to a partial sum _S_ according to an implementation-defined parameter `psm`:#
+
+* [#norm:Ztt_num_psm0]#If `psm` = 0, _S_ is exact.#
+* [#norm:Ztt_num_psm1]#If `psm` = 1, _S_ is formed by an implementation-defined non-exact reduction of the group's products, which may also take C~__i__,__j__~ as an addend.#
+
+[#norm:Ztt_num_rnd]#Before it is accumulated, _S_ is treated according to an implementation-defined parameter `rnd`:#
+
+* [#norm:Ztt_num_rnd_rm]#If `rnd` = `rm`, _S_ is rounded to the datatype of C as selected by `rm`.#
+* [#norm:Ztt_num_rnd_rto]#If `rnd` = `rto`, _S_ is rounded to the datatype of C with round to odd.#
+* [#norm:Ztt_num_rnd_xct]#If `rnd` = `xct`, _S_ is not rounded.#
+
+[#norm:Ztt_num_acc]#Each group then updates the element as C~__i__,__j__~ {leftarrow} round~rm~(C~__i__,__j__~ + _S_), rounding as selected by `rm`.#
+[#norm:Ztt_num_order]#The groups update the element one at a time, in increasing order of _k_, so each group uses the C~__i__,__j__~ that the preceding group wrote.#
+[#norm:Ztt_num_sat]#With `sat` = 1, every value that the model rounds to the datatype of C, which is _S_ when `rnd` is `rm` and each update of C~__i__,__j__~, is saturated (<<ztt-saturation>>) before it is used.#
+[#norm:Ztt_num_acc_c]#When the reduction takes C~__i__,__j__~, _S_ already includes it, `rnd` is `xct`, and the group updates the element as C~__i__,__j__~ {leftarrow} round~rm~(_S_).#
+
+[#norm:Ztt_num_disclose]#An implementation discloses its (_P_, `psm`, `rnd`) for each combination of source element widths, C datatype, and _D_ that it supports.
+The disclosed values apply to every datatype combination with those widths and that _D_.#
+
+[#norm:Ztt_num_disclose_sail]#For each combination with `psm` = 1, the implementation discloses the reduction as a SAIL fragment that defines `ztt_disclosed_reduce_group` (<<ztt-reduce-group-sail>>) for every group length that can occur, and states whether the reduction takes C~__i__,__j__~.#
+
+[[ztt-reduce-group-sail]]
+.Interface of a disclosed reduction.
+[source,sail]
+----
+/* products: the exact products of one group, in increasing order of k.
+   c:        Some(C(i, j)) if the disclosed reduction takes it, else None().
+   g_len:    the sub-dot-products of the group, 1 <= g_len <= P.
+   w1, w2:   the source element widths; d: the D of the instruction.
+   The types are those of the Zvvmm model. */
+val ztt_disclosed_reduce_group :
+  (list(fp_internal), option(fp_internal), fp_fmt, fp_fmt, fp_fmt,
+   int, int, int, int) -> fp_internal
+----
+
+NOTE: _D_ grows with the source groups, and different values of _D_ may select different parameters, so a matrix multiply over groups of registers need not give the result of the sequence of matrix multiplies over their single registers.
+It does when both use the same parameters and _P_ does not exceed the _D_ of single registers.
+
+[#norm:Ztt_num_special]#Special values are handled as if each product were exact and each sum and rounding of the model were the corresponding IEEE 754 operation: an invalid product or sum, or a NaN source, produces the canonical NaN.#
+[#norm:Ztt_num_flags]#The flags accrued in csr:fflags[] are the bitwise OR of the flags raised by the operations of the model, in any order.#
+
+NOTE: An implementation that aligns C~__i__,__j__~ with the products and rounds once is described by `psm` = 0 and `rnd` = `xct` when its alignment loses no bits.
+When the alignment truncates bits of the products or of C~__i__,__j__~, the bits lost depend on the exponent of C~__i__,__j__~, so that the result is not that of forming _S_ first; `psm` = 1 with C~__i__,__j__~ in the reduction describes it.
+Either way, one rounding spans at most one group.
+
+NOTE: _P_, `psm`, and `rnd` are the parameters `G`, `psm`, and `rnd` of the floating-point matrix multiplies of ext:zvvmm[], with `rm` in place of `frm`, and _D_ corresponds to `KLEN` {times} `LMUL`.
+An entry of a disclosure for ext:zvvmm[] is thus also one for Ztt with the same source widths, C datatype, and _D_, and its SAIL fragment defines `ztt_disclosed_reduce_group`.
+A `psm` = 1 reduction that takes C~__i__,__j__~ has no counterpart in ext:zvvmm[].
+
+[[ztt-ops-mmaccs]]
+===== Block-Scaled Matrix Multiply
+
+// OPEN: the instruction name and the `.b16` suffix; the widths of r1 and r2;
+// an instruction page for mmaccs; whether E2M3 and E3M2, for which ext:zvvmm[]
+// has no type token, belong to the `ofp8` extensions.
+
+insn:mmaccs[] is provided by the block-scaled matrix-multiply extensions (<<ztt-ext-mx>>).
+Its name, the `.b16` suffix, and the widths of `r1` and `r2` are provisional (<<ztt-open>>).
+
+[#norm:Ztt_mx_bs]#The field `bs` selects the block size: 32 columns if `bs` = 0, and 16 columns if `bs` = 1, which is written `mmaccs.b16` in assembly.#
+[#norm:Ztt_mx_blocks]#The _K_ columns of a source form consecutive blocks, the last of which is shorter if _K_ is not a multiple of the block size.#
+
+NOTE: Where _K_ is smaller than the block size, as in ext:zttb[] with short rows, a block of the data spans several instructions, and each of them names the scales of that block.
+
+The scales are read from matrix registers that the instruction implies.
+[#norm:Ztt_mx_regs]#The field `ss` selects a pair of scale registers: `m0` for the scales of A and `m1` for those of B if `ss` = 0, and `m2` and `m3` if `ss` = 1.#
+In assembly, the four are written `sc0a`, `sc0b`, `sc1a`, and `sc1b`; they are matrix registers in every other respect.
+
+[#norm:Ztt_mx_layout]#A scale register holds E8M0 elements, and a row of it holds the scales of 32 consecutive columns of a source.
+Element _i_ of the row, for _i_ < _N_, is the scale of row _i_ of the source for those columns or, with blocks of 16, for the first 16 of them; element _N_ + _i_ is then the scale for the other 16.#
+[#norm:Ztt_mx_index]#The scales of a source occupy _B_ consecutive rows, where _B_ is _K_/32 rounded up, and the fields `r1`, for A, and `r2`, for B, select the first of them: columns 32__q__ to 32__q__ + 31 of A take their scales from row `r1` {times} _B_ + _q_, and those of B from row `r2` {times} _B_ + _q_.#
+[#norm:Ztt_mx_range]#An instruction that selects a row above _N_ − 1 raises an illegal-instruction exception.#
+
+[source,asm]
+----
+mls.1r      sc1a, (a4)                                      # scales of the next A operands
+mmaccs      acc0.fp32, m4.e4m3, m8.e4m3, sc0a[1], sc0b[2]   # ss = 0, r1 = 1, r2 = 2
+mmaccs.b16  acc1.fp32, m5.e4m3, m9.e4m3, sc0a[0], sc0b[3]   # blocks of 16
+----
+
+[#norm:Ztt_mx_scale]#The block scale of a block for C~__i__,__j__~ is the FP32 product, rounded as selected by `rm`, of the scale of the block in row _i_ of A and the scale of the block in row _j_ of B.#
+Each scale is exact in FP32; the product of two may overflow or underflow.
+
+[#norm:Ztt_mx_num]#C is computed as specified in <<ztt-matmul-numerics>>, with these changes:#
+
+* [#norm:Ztt_mx_group]#A group ends where a block ends, and may thus hold fewer than _P_ sub-dot-products; the disclosure of a `psm` = 1 reduction covers every group length that can occur.#
+* [#norm:Ztt_mx_scaled]#After it is treated according to `rnd` and before it is accumulated, _S_ is multiplied by the block scale: by an FP32 multiplication, rounded as selected by `rm`, if `rnd` is `rm` or `rto`, and exactly if `rnd` is `xct`.#
+* [#norm:Ztt_mx_red_c]#A reduction that takes C~__i__,__j__~ multiplies each product by the block scale, exactly, instead.#
+* [#norm:Ztt_mx_sat]#With `sat` = 1, an infinite block scale or scaled _S_ is replaced as an infinite result is (<<ztt-saturation>>).#
+* [#norm:Ztt_mx_nan]#If a scale of a block is `0xff`, a NaN, C~__i__,__j__~ is the canonical NaN, and the products of that block and of the later blocks raise no flags for it.#
+
+NOTE: With `sat` = 0, these are the rules of the block-scaled matrix multiplies of ext:zvvmm[] for an FP32 accumulator, so the results agree for the same (_P_, `psm`, `rnd`).
+
+[#norm:Ztt_mx_enc]#insn:mmaccs[] has the matrix-multiply format (<<ztt-enc64-mm-fig>>) with 000001 in bits 31:26, `bs` in bit 25, `ss` in bit 63, `r2` in bits 62:61, and `r1` in bits 38:37.#
+
+NOTE: A row holds the scales of 32 columns for either block size, so that a source takes the same rows with blocks of 16 as with blocks of 32.
+Two pairs of scale registers let a kernel load the scales of its next operands while its multiplies read those of the current ones.

@@ -1,0 +1,125 @@
+[[ztt-memory]]
+==== Matrix Loads and Stores
+
+Ztt loads and stores transfer a matrix register, a register group, or an accumulator register between memory and the hart.
+The whole-register forms transfer the register image.
+The other forms transfer the operand matrix (<<ztt-operands>>) row by row, from a matrix in memory described by a base address and a leading dimension.
+Alignment, memory ordering, and the behavior on exceptions are specified in <<ztt-ordering>>.
+The whole-register forms are 32-bit instructions (<<ztt-encoding-32>>).
+The other forms use the 64-bit memory format (<<ztt-encoding-64>>); the full-tile forms of the common element sizes and groups also have 32-bit short forms.
+
+[[ztt-memory-encoding]]
+===== Element Sizes
+
+[#norm:Ztt_ls_esize]#Each load and store other than the whole-register forms carries its element size in its encoding.#
+
+[[ztt-esize-table]]
+.Load and store element sizes.
+[%autowidth,float="center",align="center",cols="<,^,<,^,^",options="header"]
+|===
+|Suffix |Code |Element size |Matrix registers |Accumulator registers
+|`e2` |000 |2 bits |yes |no
+|`e4` |001 |4 bits |yes |yes
+|`e8` |010 |8 bits |yes |yes
+|`e16` |011 |16 bits |yes |yes
+|`e32` |100 |32 bits |yes |yes
+|`e64` |101 |64 bits |yes |pairs only
+|`p6` |110 |6 bits, packed |yes |no
+|===
+
+[#norm:Ztt_ls_esize_rsv]#The code 111 is reserved.#
+
+[#norm:Ztt_ls_p6]#`p6` transfers 6-bit elements stored four in three bytes in memory, element _k_ of a row occupying bits 6__k__ + 5 to 6__k__ of the row, numbering the bits of a row from bit 0 of its first byte; in a matrix register each element occupies an 8-bit container as in <<ztt-fp-formats>>.#
+[#norm:Ztt_ls_esize_reg]#A matrix-register operand of a load or store is a group of _G_ = 1, 2, or 4 registers (<<ztt-groups>>), given in the encoding, and is a matrix of _N_ rows and _G_{nbsp}{times}{nbsp}RLEN/__w__ columns for the element size _w_, with _w_ = 8 for `p6`.#
+
+[[ztt-memory-addressing]]
+===== Strided and Transposing Forms
+
+[#norm:Ztt_ls_addr]#These forms take the base address in `rs1` and the leading dimension _LD_, in elements, in `rs2`.
+They view memory as a matrix whose element (_d_, _k_) is at bit offset (_d_{nbsp}{times}{nbsp}__LD__ + _k_) {times} _w_ from the base address, where _w_ is the element size; address arithmetic is modulo 2^XLEN^.#
+
+NOTE: For elements narrower than 8 bits, a strided load or store that transfers whole rows moves the same bits as its `e8` form with _LD_ {times} _w_ / 8 as the leading dimension.
+
+In assembly, these forms are written with the leading dimension last, as in `mls.st.e16 m0, (a0), a1`.
+For the matrix-register loads, a leading dimension of `x0` may be omitted, as in `mls.st.e32 m4x2, (a7)`.
+
+NOTE: With _LD_ = 0, every row is read from the same memory row, so a load replicates a vector, such as a bias, into every row of the register.
+
+[#norm:Ztt_ls_forms]#For an operand matrix element (_r_, _c_):#
+
+* [#norm:Ztt_ls_st]#The strided forms, insn:mls.st[] and insn:mss.st[], transfer memory element (_r_, _c_).#
+* [#norm:Ztt_ls_tst]#The transposing forms, insn:mls.tst[] and insn:mss.tst[], transfer memory element (_c_, _r_).
+They are reserved for the element size `p6`.#
+
+NOTE: A row-major matrix and the transpose of a column-major matrix load with the strided form.
+
+NOTE: In a transposing load of elements narrower than 8 bits, each byte of memory row _c_ holds element _c_ of 8/__w__ consecutive register rows.
+An implementation transposes bytes, as for 8-bit elements, and distributes the _w_-bit fields of each byte to their rows by a fixed rearrangement; a transposing store reverses both steps.
+A row-major B of 2-, 4-, or 8-bit elements thus loads as B^T^ for insn:mmacc[], while a B of 6-bit elements is packed in advance.
+
+[[ztt-memory-acc]]
+===== Accumulator Loads and Stores
+
+[#norm:Ztt_ls_acc]#The accumulator forms, insn:mla.st[], insn:msa.st[], insn:mla.tst[], and insn:msa.tst[], transfer an accumulator register as the strided and transposing forms do, with element sizes of 4, 8, 16, and 32 bits.
+A load of a narrower element size writes the low bits of each 32-bit element and zeroes the others; a store writes the low bits.#
+[#norm:Ztt_ls_acc64]#With element size `e64`, the accumulator forms transfer an accumulator pair as an _N_ {times} _N_ matrix of 64-bit elements.
+They are reserved unless a 64-bit accumulation extension (<<ztt-ext-acc64>>) is implemented.#
+
+NOTE: An accumulator store of the narrower element sizes can store a result that insn:mcvt[] has converted in place within the accumulator register (<<ztt-ops-mcvt>>), without a conversion sequence through matrix registers.
+
+[[ztt-memory-partial]]
+===== Partial-Tile Forms
+
+[#norm:Ztt_ls_partial]#Each strided, transposing, and accumulator form has a partial-tile variant that takes a _descriptor_ in X register `rs2` in place of the leading dimension.
+The descriptor holds the leading dimension, a row count, and a column count as unsigned fields (<<ztt-desc-table>>).
+The variant transfers only the elements of the operand matrix whose row index is below the row count and whose column index is below the column count.#
+
+[[ztt-desc-table]]
+.Fields of the descriptor.
+[%autowidth,float="center",align="center",cols="<,^,^",options="header"]
+|===
+|Field |XLEN = 64 |XLEN = 32
+|Leading dimension |31:0 |15:0
+|Row count |47:32 |23:16
+|Column count |63:48 |31:24
+|===
+
+[#norm:Ztt_ls_partial_count]#A count of zero, or of at least the number of rows or columns of the operand matrix, selects all of them.#
+A leading dimension that fits its field is thus a descriptor that selects the whole operand matrix.
+
+NOTE: The descriptor is provisional and needs evaluation; a later revision may take the leading dimension and the counts in separate registers.
+It bounds the leading dimension and the counts by their fields, which software must not overflow, excludes a negative leading dimension, and cannot express a count of zero.
+
+[#norm:Ztt_ls_partial_load]#A partial-tile load writes zero to the elements it does not transfer.#
+[#norm:Ztt_ls_partial_store]#A partial-tile store does not access memory for the elements it does not transfer.#
+[#norm:Ztt_ls_partial_sub]#For elements narrower than 8 bits, a partial-tile store rounds its column count, or the row count of a transposing form, up to a multiple of 8/__w__, or of 4 for `p6`.#
+[#norm:Ztt_ls_partial_exc]#A partial-tile form raises no exception for an element it does not transfer.#
+
+In assembly, a partial-tile variant is written with `p` before `st` or `tst`, as in insn:mls.pst[] and insn:msa.ptst[], and with the descriptor in place of the leading dimension.
+For XLEN = 64:
+
+[source,asm]
+----
+slli         t3, t0, 32                # row count t0
+or           t3, t3, a3                # leading dimension a3
+mls.pst.e16  m4x4, (a2), t3            # rows below t0
+slli         t4, t0, 48                # column count t0
+or           t4, t4, a5
+mls.ptst.e16 m8, (a4), t4              # columns below t0
+slli         t5, t2, 48
+or           t5, t5, a7
+slli         t6, t1, 32
+or           t5, t5, t6
+mss.pst.e32  m12x2, (a6), t5           # rows below t1 of columns below t2
+----
+
+NOTE: A store of elements narrower than 8 bits writes whole bytes, so it never reads memory to preserve part of one.
+
+NOTE: A partial-tile load pads an edge tile, or a short inner dimension, without a separate clearing step: if both sources of a matrix multiply are loaded with the same column count, the zero-filled columns contribute only +0 products.
+The counts also tell an implementation which elements are zero; the product of a zero element needs no significand multiply, only its sign and the handling of an infinite or NaN partner (<<ztt-matmul-numerics>>).
+
+[[ztt-memory-whole]]
+===== Whole-Register Forms
+
+[#norm:Ztt_ls_whole]#insn:mls.1r[] and insn:mss.1r[] transfer the image of one matrix register, _N_{nbsp}{times}{nbsp}RLEN/8 bytes, between the register and consecutive bytes starting at the address in `rs1`.
+insn:mla.1r[] and insn:msa.1r[] do the same for the image of an accumulator register, 4__N__^2^ bytes.#

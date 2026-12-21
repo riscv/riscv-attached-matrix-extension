@@ -1,0 +1,76 @@
+[[ztt-datatypes]]
+=== Datatypes
+
+[#norm:Ztt_types_in_encoding]#A Ztt instruction that operates on elements names the datatype of each of its operands in its encoding.#
+[#norm:Ztt_untyped_regs]#Matrix and accumulator registers hold no datatype; an instruction interprets the bits of an operand as the datatype it names, regardless of the datatype with which they were written.#
+
+[[ztt-type-codes]]
+==== Type Codes
+
+Datatypes are named by 5-bit type codes.
+For integer datatypes, bit 4 is 0, bits 3:1 are log~2~ of the width minus 1, and bit 0 is set for unsigned datatypes.
+Floating-point type codes have bit 4 set and are enumerated.
+
+[[ztt-type-code-table]]
+.Type codes.
+[%autowidth,float="center",align="center",cols="^,<,<,>",options="header"]
+|===
+|Code |Datatype |Assembler name |Element width
+|`0x00` / `0x01` |INT2 / UINT2 |`int2` / `uint2` |2 bits
+|`0x02` / `0x03` |INT4 / UINT4 |`int4` / `uint4` |4 bits
+|`0x04` / `0x05` |INT8 / UINT8 |`int8` / `uint8` |8 bits
+|`0x06` / `0x07` |INT16 / UINT16 |`int16` / `uint16` |16 bits
+|`0x08` / `0x09` |INT32 / UINT32 |`int32` / `uint32` |32 bits
+|`0x0a` / `0x0b` |INT64 / UINT64 |`int64` / `uint64` |64 bits
+|`0x0c` to `0x0f` 3+|_Reserved_
+|`0x10` |E2M1 |`e2m1` |4 bits
+|`0x11` |E2M3 |`e2m3` |8 bits
+|`0x12` |E3M2 |`e3m2` |8 bits
+|`0x13` |E4M3 |`e4m3` |8 bits
+|`0x14` |E5M2 |`e5m2` |8 bits
+|`0x15` |E8M0 |`e8m0` |8 bits
+|`0x16` to `0x17` 3+|_Reserved_
+|`0x18` |FP16 |`fp16` |16 bits
+|`0x19` |BF16 |`bf16` |16 bits
+|`0x1a` 3+|_Reserved_
+|`0x1b` |TF32 |`tf32` |32 bits
+|`0x1c` |FP32 |`fp32` |32 bits
+|`0x1d` |FP64 |`fp64` |64 bits
+|`0x1e` to `0x1f` 3+|_Reserved_
+|===
+
+[#norm:Ztt_type_code_rsv]#An instruction that names a reserved type code raises an illegal-instruction exception.#
+Reserved type codes are reserved for future standard datatypes; there are no custom type codes.
+
+[#norm:Ztt_int_types]#INT__n__ and UINT__n__ are _n_-bit two's-complement signed and unsigned integers.#
+
+[[ztt-fp-formats]]
+==== Floating-Point Datatypes
+
+[#norm:Ztt_fp_ieee_types]#FP16, BF16, FP32, and FP64 are the formats of <<fp-format-table>>.#
+The other floating-point datatypes are defined in <<ztt-fp-format-table>>.
+
+[[ztt-fp-format-table]]
+.Additional floating-point datatypes.
+[%autowidth,float="center",align="center",cols="<,^,^,^,^,<,<,<",options="header"]
+|===
+|Datatype |Sign |Exponent bits |Mantissa bits |Bias |Infinity |NaN |Reference
+|E2M1 |yes |2 |1 |1 |none |none |OCP MX cite:[ocp-mx]
+|E2M3 |yes |2 |3 |1 |none |none |OCP MX cite:[ocp-mx]
+|E3M2 |yes |3 |2 |3 |none |none |OCP MX cite:[ocp-mx]
+|E4M3 |yes |4 |3 |7 |none |S.1111.111 |OFP8 cite:[ocp-fp8]
+|E5M2 |yes |5 |2 |15 |S.11111.00 |S.11111.{01,10,11} |OFP8 cite:[ocp-fp8]
+|E8M0 |no |8 |0 |127 |none |`0xff` |OCP MX cite:[ocp-mx]
+|TF32 |yes |8 |10 |127 |as FP32 |as FP32 |FP32 storage
+|===
+
+[#norm:Ztt_e8m0]#E8M0 encodes the power of two 2^__e__−127^ for exponent field _e_ < 255; it has no zero and no subnormals.#
+
+[#norm:Ztt_fp6_container]#An E2M3 or E3M2 element occupies 8 bits: the value is held in bits 5:0, and bits 7:6 are written as zero and ignored when read.#
+
+[#norm:Ztt_tf32]#A TF32 element is an FP32 element whose 13 least-significant mantissa bits are treated as zero.
+TF32 is valid only as a source datatype; an instruction that names it as the destination datatype raises an illegal-instruction exception.#
+
+[#norm:Ztt_fp_subnormals]#Subnormal values are honored as operands and produced as results for every datatype that has them; there is no flush-to-zero mode.#
+
+[#norm:Ztt_canonical_nan]#A NaN produced by a Ztt floating-point operation is the canonical NaN of its datatype#: `0x7e00` for FP16, `0x7fc0` for BF16, `0x7fc00000` for FP32, `0x7ff8000000000000` for FP64, `0x7f` for E4M3 and E5M2, and `0xff` for E8M0.

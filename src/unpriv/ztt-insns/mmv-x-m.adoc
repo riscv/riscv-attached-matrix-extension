@@ -40,9 +40,9 @@ Arguments::
 
 Description::
 [#norm:mmv_x_m_op]#insn:mmv.x.m[] writes element _k_ of matrix register _ms1_, sign-extended to XLEN bits, to X register _rd_.
-_k_ is the value of X register _rs2_, and element _k_ is element (⌊__k__/__C__⌋, _k_ mod _C_) of the _N_ {times} _C_ matrix that the register holds for the element width _w_ = 8{nbsp}{times}{nbsp}2^`ew`^ bits, with _C_ = RLEN/__w__.#
+_k_ is the value of X register _rs2_, and element _k_ is element (⌊__k__ / (RLEN/__w__)⌋, _k_ mod (RLEN/__w__)) of the _N_ {times} RLEN/__w__ matrix that the register holds for the element width _w_ = 8{nbsp}{times}{nbsp}2^`ew`^ bits.#
 +
-[#norm:mmv_x_m_range]#If _k_ is not less than _NC_, _rd_ is written with 0.#
+[#norm:mmv_x_m_range]#If _k_ is not less than _N_ {times} RLEN/__w__, _rd_ is written with 0.#
 
 Exceptions::
 [#norm:mmv_x_m_illegal]#_Illegal Instruction_ is raised if any of the following conditions holds:#

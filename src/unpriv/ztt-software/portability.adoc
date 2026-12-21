@@ -1,0 +1,75 @@
+[[ztt-sw]]
+=== Ztt Software Programming Guide
+
+This section is informative.
+It describes how software selects code paths for the extensions and the register geometry of an implementation, and gives complete kernels for the Ztt extensions (<<ztt-family>>).
+
+Each example states the operation it computes, the extensions it uses, and the layout of its inputs and outputs.
+The examples derive _N_ from csr:amenlenb[] as half its value, and so assume RLEN = 16__N__; they do not apply unchanged to ext:zttb[] with shorter rows (<<ztt-portability>>).
+Results of floating-point matrix multiplies depend on the implementation as described in <<ztt-matmul-numerics>>.
+
+[[ztt-portability]]
+==== Portability and Code-Path Selection
+
+Software for ext:zttb[] reads the row length from csr:amenlenb[] and _N_ from csr:amerows[], and steps the inner dimension by the row length.
+
+The part indices, slot indices, and destination registers of a conversion are fixed in the code, which makes a sequence that converts between accumulator and matrix registers specific to one ratio of RLEN to _N_ (<<ztt-compat>>).
+The sequence for RLEN = 16__N__ is the one that executes on ext:zttc[].
+A result that goes to memory needs no such sequence: it is converted within the accumulator registers and stored by an accumulator store, and neither instruction depends on the ratio.
+
+NOTE: Software that is to execute on every implementation has one code path that uses ext:zttb[] only, with a conversion sequence for each ratio, and selects faster paths by the extensions that the implementation reports.
+For the datatypes of ext:zttb[], such a path computes every result of the other extensions, in a longer sequence:
+insn:mmaccn[] is insn:mmacc[] on a second source loaded by a transposing load, an operation on accumulators is an accumulator store, the operation on matrix registers, and an accumulator load, and a matrix multiply on register groups is two or four on single registers.
+Software whose matrix multiplies have TF32 or FP32 sources has a code path for ext:zttb[] only with ext:zttg[], and software that uses an extension that depends on ext:zttc[] has none.
+The modules are separate because a column read of a source and access to the accumulators from the elementwise datapath are costly in a small matrix unit.
+A profile states which modules an execution environment provides, and software written for that profile needs no code path without them.
+
+[[ztt-cc]]
+==== Calling Convention
+
+All `m` and `acc` registers are caller-saved: a called function need not preserve them, as for the vector registers and the Intel AMX tile registers.
+The RISC-V psABI is the authoritative definition.
+
+[[ztt-sw-combinations]]
+==== Matrix-Multiply Combinations in Use
+
+The supported combinations are those of a single input width that machine-learning and high-performance computing kernels use.
+<<ztt-mmacc-uses>> lists combinations in use and where they are provided.
+
+[[ztt-mmacc-uses]]
+.Matrix-multiply combinations in use.
+[%autowidth,float="center",align="center",cols="<,<,<",options="header"]
+|===
+|A {times} B {rightarrow} C |Use |Provided by
+|E2M3 or E3M2 {times} E4M3 or E5M2 {rightarrow} FP32 |MX training with FP6 and FP8 operands |ext:zttb[]
+|TF32 {times} TF32 {rightarrow} FP32 |Training on FP32 data |ext:zttg[]
+|INT2 {times} INT2 {rightarrow} INT32 |2-bit and ternary networks |ext:zttb[]
+|INT8 {times} INT8 {rightarrow} INT32 |FP64 emulation by the Ozaki scheme |ext:zttb[]
+|INT4 {times} INT8 {rightarrow} INT32 |4-bit weights, 8-bit activations |Mixed-width extension
+|INT2 {times} INT8 {rightarrow} INT32 |Ternary weights, 8-bit activations |Mixed-width extension
+|E2M1 {times} E4M3 {rightarrow} FP32 |FP4 weights, FP8 activations |Mixed-width extension
+|FP64 {times} FP64 {rightarrow} FP64 |Double-precision GEMM |Zttfp64mm
+|FP32 {times} FP32 {rightarrow} FP64 |Mixed-precision solvers |Zttfp32fp64mm
+|INT16 {times} INT16 {rightarrow} INT64 |Ozaki-scheme variants |Ztti16i64mm
+|INT4 or FP8 {times} BF16 {rightarrow} FP32 |Weight-only quantization |None: needs per-group scales
+|===
+
+Mixed widths fit the register model unchanged: the narrower source occupies the smaller register group, so that both have the same _K_.
+
+[[ztt-sw-reductions]]
+==== Composing Reductions
+
+Other reductions are composed from these instructions:
+
+[%autowidth,float="center",align="center",cols="<,<",options="header"]
+|===
+|Reduction |Composition
+|Weighted sum |insn:mmacc[] with the weights in place of ones
+|Prefix sum |insn:mmacc[] with a triangular matrix of ones
+|Sum of squares, mean |insn:mmul[], then a sum; a sum, then insn:mmul[] by 1/__K__
+|Largest magnitude |insn:mabs[], with `sat` for a signed integer datatype, then insn:mredmax[]
+|Any, all |insn:mredmax[] and insn:mredmin[] of a mask
+|Count |A mask ANDed with ones, then a sum
+|Index of the maximum |insn:mredmax[], insn:mcmpeq[], insn:mbsel[] of an index matrix, and insn:mredmin[]
+|Whole tile |The row form, then the column form
+|===

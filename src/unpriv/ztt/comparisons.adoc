@@ -1,0 +1,29 @@
+[[ztt-ops-cmpbit]]
+==== Comparisons and Bitwise Operations
+
+Compares produce masks of all ones and all zeros, and the bitwise operations combine masks with data.
+Together they select elements, for example to apply a causal mask.
+
+[[ztt-ops-cmp]]
+===== Compares
+
+[#norm:Ztt_mcmp]#insn:mcmpeq[], insn:mcmpne[], insn:mcmplt[], insn:mcmple[], insn:mcmpgt[], and insn:mcmpge[] compare corresponding elements of two sources of one datatype, or the elements of a source with a scalar operand, and write all ones where the comparison holds and zero elsewhere.
+The sources have a datatype of the arithmetic operations (<<ztt-ops-arith>>), and the destination datatype is the unsigned integer datatype of the same width.
+An `rm` other than 0 and `sat` are reserved for them.#
+[#norm:Ztt_mcmp_fp]#For floating-point datatypes, a comparison with a NaN is false except for insn:mcmpne[]; insn:mcmpeq[] and insn:mcmpne[] raise NV for a signaling NaN, and the others for any NaN, as insn:feq.s[], insn:flt.s[], and insn:fle.s[] do.#
+
+NOTE: A mask selects with insn:mand[], insn:mandnot[], or insn:mbsel[].
+The two halves of a select by one mask are exact complements, and a NaN goes to the half the choice of comparison sends it to.
+
+[[ztt-ops-bitwise]]
+===== Bitwise Operations
+
+[#norm:Ztt_bitwise]#insn:mand[], insn:mandnot[], insn:mor[], insn:mornot[], and insn:mxor[] compute _a_ & _b_, _a_ & ~__b__, _a_ {vbar} _b_, _a_ {vbar} ~__b__, and _a_ ^ _b_.
+insn:mbsel[] computes (__a__ & _b_) {vbar} (~__a__ & _d_), where _d_ is the destination element, so that mask _a_ selects bits of _b_ over the destination.#
+
+[#norm:Ztt_mrol]#insn:mrol[] rotates each element of its source left by the corresponding element of a second operand, or by a scalar operand, reduced modulo the element width.#
+[#norm:Ztt_bitwise_types]#Bitwise operations operate on matrix-register operands.
+Their datatypes are unsigned integer datatypes, which give only the element width; the other datatypes, an `rm` other than 0, and `sat` are reserved for them.#
+
+NOTE: A rotate right by _n_ is a rotate left by −__n__ modulo the element width, so one operation provides both directions.
+Rotates serve hashing, checksums, and the permutation of packed fields.

@@ -1,0 +1,53 @@
+[[ztt-insns]]
+=== Instruction Reference
+
+The pages of this section describe the instructions in alphabetical order of their mnemonics.
+Pages are present for some instructions only (<<ztt-open>>); the other instructions are specified by their families (<<ztt-ops>>).
+
+// One file per instruction in ztt-insns/, named after the mnemonic with dots replaced
+// by hyphens (mls.st -> ztt-insns/mls-st.adoc), and included here in
+// alphabetical order of mnemonic:
+//
+// include::../ztt-insns/<mnemonic>.adoc[]
+//
+// Each file holds one page at heading level 4, in the form of the other
+// unprivileged chapters:
+//
+// <<<
+// [#insns-<mnemonic>,reftext="..."]
+// ==== insn:<mnemonic>[]
+// Synopsis, Mnemonic, Encoding, Description, Exceptions, Included in, SAIL code
+//
+// and tags at least the normative rules <mnemonic>_op and <mnemonic>_enc.
+
+include::../ztt-insns/madd.adoc[]
+
+include::../ztt-insns/mcvt.adoc[]
+
+include::../ztt-insns/mexp2.adoc[]
+
+include::../ztt-insns/mfill.adoc[]
+
+include::../ztt-insns/mls-st.adoc[]
+
+include::../ztt-insns/mls-tst.adoc[]
+
+include::../ztt-insns/mmacc.adoc[]
+
+include::../ztt-insns/mmaccn.adoc[]
+
+include::../ztt-insns/mmax.adoc[]
+
+include::../ztt-insns/mmul.adoc[]
+
+include::../ztt-insns/mmul2exp.adoc[]
+
+include::../ztt-insns/mmv-m-x.adoc[]
+
+include::../ztt-insns/mmv-x-m.adoc[]
+
+include::../ztt-insns/msa-st.adoc[]
+
+include::../ztt-insns/mss-st.adoc[]
+
+include::../ztt-insns/mzero.adoc[]

@@ -9,3 +9,13 @@ be performant across a range of RISC-V implementations.
 include::atomics-examples.adoc[]
 include::bitmanip-examples.adoc[]
 include::vector-examples.adoc[]
+
+include::ztt-software/portability.adoc[]
+
+include::ztt-software/gemm.adoc[]
+
+include::ztt-software/softmax.adoc[]
+
+include::ztt-software/attention.adoc[]
+
+include::ztt-software/attention-backward.adoc[]

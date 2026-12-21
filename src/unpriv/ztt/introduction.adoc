@@ -1,0 +1,99 @@
+[[ztt-intro]]
+=== Introduction
+
+This chapter is a draft.
+<<ztt-open>> lists the rules and encodings that are not settled; for each, the text states a provisional choice.
+
+The Ztt family of attached matrix extensions accelerates matrix multiplication and the surrounding elementwise, conversion, and reduction operations for machine-learning and high-performance computing workloads.
+It adds matrix registers and accumulator registers to a hart.
+A matrix multiply reads two matrix operands and updates an accumulator.
+Other instructions transfer data, convert elements, and operate on matrix or accumulator values.
+
+An attached matrix unit has its own architectural registers and executes instructions from the hart's instruction stream in program order, with precise exceptions (<<ztt-exceptions>>).
+It may be decoupled from the hart; <<ztt-memory-model>> specifies how its memory accesses are ordered with those of the hart.
+
+Registers hold bits without datatype tags.
+Each instruction that operates on elements names the datatypes of its operands, and each load and store names the element size of the data it transfers.
+Ztt has no datatype-configuration state: a compiler, disassembler, or debugger reads the operands of an instruction and the registers it accesses from the instruction alone.
+An instruction still depends on the context status (<<ztt-mstatus>>), and a floating-point instruction reads csr:frm[] for a dynamic rounding mode and accrues its flags in csr:fflags[] (<<ztt-fcsr>>).
+
+[#norm:Ztt_no_vstate]#The extensions do not depend on the vector extensions: they add no vector state and read none.#
+Their registers are separate from the vector registers and from those of ext:zvt[] (<<ztt-zvt>>).
+
+[#norm:Ztt_enc]#Instructions that name datatypes, and the loads and stores of operand matrices, use the 64-bit encoding of ext:zl[]; the other instructions, and short forms of frequent ones, use 32-bit encodings in the OP-VE major opcode.#
+
+The family consists of a base extension, modules that add to it, their combination ext:ztt[], and extensions that add datatype combinations (<<ztt-extensions>>).
+Supervisor management of Ztt contexts is specified by ext:ssttctx[] in the privileged architecture.
+
+[[ztt-notation]]
+==== Register Geometry and Notation
+
+Each implementation fixes two parameters, which are the only parameters of the register geometry and which software reads from CSRs (<<ztt-params>>):
+
+* _N_, the number of rows of a matrix register, and the number of rows and columns of an accumulator register, read from csr:amerows[];
+* RLEN, the length of a matrix-register row in bits, read as RLEN/8 bytes from csr:amenlenb[].
+
+This chapter uses the following symbols.
+_T_ is an abbreviation for RLEN/16; it is not an architectural parameter, a CSR, or an encoding field.
+The floating-point matrix multiplies also have implementation-defined parameters of their own, which an implementation discloses (<<ztt-matmul-numerics>>).
+
+[[ztt-notation-table]]
+.Notation for the register geometry.
+[%autowidth,float="center",align="center",cols="^,<,<",options="header"]
+|===
+|Symbol |Meaning |Value
+|_N_ |Rows of a matrix register; rows and columns of an accumulator register |From csr:amerows[]
+|RLEN |Length of a matrix-register row, in bits |8 {times} csr:amenlenb[]
+|_T_ |Columns of a tile |RLEN/16
+|_R_ |Number of accumulator registers |4 or 8 (<<ztt-accregs>>)
+|_w_ |Element width of an operand in a register, in bits |From the datatype or element size
+|_G_ |Matrix registers occupied by an operand |1, 2, or 4; _w_/16 for a slot (<<ztt-operands>>)
+|_K_ |Inner dimension of a matrix multiply |From the datatypes and `kc` (<<ztt-ops-mmacc>>)
+|===
+
+A _tile_ is an _N_ {times} _T_ matrix (<<ztt-operands>>).
+A matrix register holds one tile of 16-bit elements, two tiles of 8-bit elements, and in general 16/__w__ tiles of elements of _w_ {le} 16 bits.
+An accumulator register is _N_ {times} _N_, so it holds _N_/__T__ = 16__N__/RLEN tiles side by side, its _accumulator parts_ (<<ztt-ops-mcvt>>).
+With ext:zttc[], RLEN = 16__N__, so _T_ = _N_ and an accumulator register is one tile.
+
+The italic _T_ denotes this number of columns; a superscript ^T^, as in B^T^, denotes a transpose.
+
+For example, with _N_ = 16 and RLEN = 64:
+
+* _T_ = 4, and a tile has 16 rows and four columns;
+* a matrix register holds one tile of 16-bit elements or two tiles of 8-bit elements;
+* an accumulator register holds 16 {times} 16 elements, four accumulator parts.
+
+With _N_ = 16 and RLEN = 256, _T_ = 16: a matrix register holds one 16 {times} 16 tile of 16-bit elements, and an accumulator register is a single part.
+
+The register that an instruction names, and the number of registers an operand occupies, depend only on the encoding (<<ztt-enc-columns>>).
+The same instruction therefore selects the same registers on both configurations, and the layout of data in memory does not depend on the geometry.
+What changes with the geometry are the number of elements a register holds, and with it the loop bounds and address strides of software, and the number of conversions that move a whole accumulator register through matrix registers: one with RLEN = 256, four with RLEN = 64.
+
+[[ztt-intro-example]]
+==== A First Example
+
+The following loop multiplies an _N_ {times} _K_ matrix A by the transpose of an _N_ {times} _K_ matrix B, both of INT8 elements, and stores the _N_ {times} _N_ INT32 result C = A B^T^.
+It uses only ext:zttb[], and it executes for any _N_ and RLEN, provided _K_ is a multiple of RLEN/8.
+
+[source,asm]
+----
+# a0: &A[0][0]  a1: lda  a2: &B[0][0]  a3: ldb  a4: K, a multiple of RLEN/8
+# a5: &C[0][0]  a6: ldc  (leading dimensions in elements)
+
+        csrr        t0, amenlenb        # RLEN/8 bytes: RLEN/8 INT8 elements
+        mzero       acc0                # C = 0
+1:      mls.st.e8   m0, (a0), a1        # A: N rows, next RLEN/8 columns
+        mls.st.e8   m1, (a2), a3        # B: N rows, the same columns
+        mmacc       acc0.int32, m0.int8, m1.int8    # C += A B^T, K = RLEN/8
+        add         a0, a0, t0
+        add         a2, a2, t0
+        sub         a4, a4, t0
+        bnez        a4, 1b
+        msa.st.e32  acc0, (a5), a6      # C: N rows of N INT32 elements
+----
+
+Each load writes one matrix register with an _N_ {times} RLEN/8 matrix of 8-bit elements, which is two tiles side by side.
+insn:mmacc[] multiplies the two _N_ {times} _K_ operands, with _K_ = RLEN/8 = 2__T__, and adds the _N_ {times} _N_ product to accumulator register `acc0`.
+The accumulator store writes `acc0` as _N_ rows of _N_ 32-bit elements.
+Only the number of loop iterations and the pointer increments depend on RLEN; the shape of C depends only on _N_.

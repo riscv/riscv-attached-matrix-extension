@@ -1,0 +1,337 @@
+[[ztt-encoding]]
+=== Instruction Formats
+
+Ztt instructions have two lengths.
+Instructions that name no datatype, and short forms of the most frequent of the others, are 32-bit instructions in the OP-VE major opcode (<<ztt-encoding-32>>).
+Instructions that name datatypes, and the loads and stores of operand matrices, are 64-bit instructions in the encoding of the long-instruction extension (<<ztt-encoding-64>>).
+A short form has the semantics of the 64-bit instruction with the same operands.
+The number of columns of the matrix-register operands, and with it the registers that an operand occupies, is encoded as described in <<ztt-enc-columns>>.
+
+[[ztt-encoding-32]]
+==== 32-Bit Instructions
+
+[#norm:Ztt_enc32]#The 32-bit instructions use the OP-VE major opcode with `funct3` = 100, in the R-type layout of <<ztt-enc32-fig>>; `funct7` selects the instruction (<<ztt-enc32-table>>).#
+[#norm:Ztt_enc32_rsv]#A field that an instruction does not use is reserved and must be zero; an instruction in which it is not raises an illegal-instruction exception.#
+
+[[ztt-enc32-fig]]
+.32-bit instruction format.
+[wavedrom, , svg]
+....
+{reg:[
+    { bits: 7, name: '1110111', attr: ['OP-VE'] },
+    { bits: 5, name: 'md/rd' },
+    { bits: 3, name: '100' },
+    { bits: 5, name: 'ms1/rs1' },
+    { bits: 5, name: 'ms2/rs2' },
+    { bits: 7, name: 'funct7' }
+], config:{lanes: 1, hspace: 1024}}
+....
+
+[[ztt-enc32-table]]
+.32-bit instructions.
+[%autowidth,float="center",align="center",cols="<,<,<",options="header"]
+|===
+|`funct7` |Instructions |Other fields
+|`00` _s_ _t_ `shape` |Loads and stores of matrix registers |`md`, base address `rs1`, leading dimension `rs2`
+|`010` _s_ _t_ `ew` |Loads and stores of accumulator registers |`md`, base address `rs1`, leading dimension `rs2`
+|`0110000` |One-register instructions |<<ztt-enc32-one-table>>
+|`0110001` |insn:mid.row[], insn:mid.col[] |`md`; bit 24 set for insn:mid.col[], `ew` in bits 23:22, `lg` in bits 21:20
+|`011001` _x_ |_Reserved_ |
+|`01101` `ew` |insn:mmv.x.m[] |`rd`, `ms1`, element number `rs2`
+|`01110` `ew` |insn:mmv.m.x[] |`md`, value `rs1`, element number `rs2`
+|`01111` _xx_ |Reserved for ext:ssttctx[] |
+|`10` _n_ `tc` |Short forms of insn:mmacc[] (_n_ = 0) and insn:mmaccn[] (_n_ = 1) |<<ztt-enc32-mm-table>>
+|`11` _xxxxx_ |_Reserved_ |
+|===
+
+[#norm:Ztt_enc32_ew]#`ew` gives an element width of 8{nbsp}{times}{nbsp}2^`ew`^ bits, and `lg` = log~2~ _G_ a group of _G_ registers; `lg` = 3 is reserved.#
+
+[#norm:Ztt_enc32_ls]#A 32-bit load or store is a short form of the full-tile load or store of the 64-bit memory format (<<ztt-encoding-64>>) with the same operands.
+_s_ is set for a store and _t_ for a transposing form; `shape` gives the element size and the group of a matrix-register operand (<<ztt-enc32-shape-table>>), and `ew` the element size of an accumulator form.#
+
+[[ztt-enc32-shape-table]]
+.Element size and group of a 32-bit load or store of matrix registers.
+[%autowidth,float="center",align="center",cols="^,<,^",options="header"]
+|===
+|`shape` |Element size |_G_
+|000 |`e8` |1
+|001 |`e8` |2
+|010 |`e8` |4
+|011 |`e16` |1
+|100 |`e16` |2
+|101 |`e16` |4
+|110 |`e32` |2
+|111 |`e64` |4
+|===
+
+[[ztt-enc32-one-table]]
+.One-register instructions, `funct7` = 0110000.
+[%autowidth,float="center",align="center",cols="^,<,<,<",options="header"]
+|===
+|Bits 24:20 |Instruction |`md` |`rs1`
+|00000 |insn:mzero[] |Accumulator register |0
+|00001 |insn:mdiscard[] |0 |0
+|00100 |insn:mls.1r[] |Matrix register |Base address
+|00101 |insn:mss.1r[] |Matrix register |Base address
+|00110 |insn:mla.1r[] |Accumulator register |Base address
+|00111 |insn:msa.1r[] |Accumulator register |Base address
+|010 `ew` |insn:mfill[] |Matrix register |Value
+|===
+
+The other values of bits 24:20 are reserved.
+
+[#norm:Ztt_enc32_mm]#A short form of a matrix multiply holds the accumulator register number in bits 9:7, `lg` in bits 11:10, and the sources in `ms1` and `ms2`.
+It is the insn:mmacc[] or insn:mmaccn[] with the datatypes that `tc` selects (<<ztt-enc32-mm-table>>), both sources in groups of _G_ = 2^`lg`^ registers, `sat` = 0, and `rm` = DYN for a floating-point destination, and it raises the exceptions of that instruction.#
+[#norm:Ztt_enc32_mm_n]#A short form of insn:mmaccn[] takes only the codes 1000 to 1011.#
+
+[[ztt-enc32-mm-table]]
+.Datatypes of the short forms of the matrix multiplies.
+[%autowidth,float="center",align="center",cols="^,<,<,<",options="header"]
+|===
+|`tc` |A |B |C
+|0000 |INT8 |INT8 |INT32
+|0001 |UINT8 |INT8 |INT32
+|0010 |INT8 |UINT8 |INT32
+|0011 |UINT8 |UINT8 |UINT32
+|0100 |INT16 |INT16 |INT32
+|0101 |INT4 |INT4 |INT32
+|0110 |UINT4 |INT4 |INT32
+|0111 |INT2 |INT2 |INT32
+|1000 |BF16 |BF16 |FP32
+|1001 |FP16 |FP16 |FP32
+|1010 |FP32 |FP32 |FP32
+|1011 |TF32 |TF32 |FP32
+|1100 |E4M3 |E4M3 |FP32
+|1101 |E4M3 |E5M2 |FP32
+|1110 |E2M1 |E2M1 |FP32
+|1111 3+|_Reserved_
+|===
+// OPEN: the datatype combinations of the short forms.
+
+The combinations of <<ztt-enc32-mm-table>> are provisional (<<ztt-open>>).
+
+A short form has no mnemonic of its own; an assembler selects it for an instruction that it encodes.
+
+NOTE: The 32-bit encodings serve the instructions that name no datatype and the most frequent of the others: a matrix-multiply kernel loads, clears, multiplies, and stores with 32-bit instructions.
+
+[[ztt-encoding-64]]
+==== 64-Bit Instructions
+
+[#norm:Ztt_enc64]#Typed instructions and the loads and stores of operand matrices use the 64-bit instruction encoding of the long-instruction extension (Zl), shown in <<ztt-enc64-fig>>.#
+The first word is laid out as an R-type instruction, with the destination and source register numbers at their standard positions; the second word carries the operand specifiers of a typed instruction.
+
+[[ztt-enc64-fig]]
+.64-bit typed instruction format.
+[wavedrom, , svg]
+....
+{reg:[
+    { bits: 5, name: '11111', attr: ['Zl'] },
+    { bits: 2, name: 'zlop' },
+    { bits: 5, name: 'md' },
+    { bits: 3, name: 'fmt' },
+    { bits: 5, name: 'ms1/rs1' },
+    { bits: 5, name: 'ms2/rs2' },
+    { bits: 7, name: 'op' },
+    { bits: 2, name: '11', attr: ['Zl'] },
+    { bits: 3, name: 'zlmaj' },
+    { bits: 2, name: 'f2' },
+    { bits: 5, name: 'td' },
+    { bits: 3, name: 'rm' },
+    { bits: 1, name: 'sat' },
+    { bits: 5, name: 't1' },
+    { bits: 5, name: 't2' },
+    { bits: 6, name: 'f6' }
+], config:{lanes: 2, hspace: 1024}}
+....
+// OPEN: zlop and zlmaj are the 64-bit major opcode, to be granted by Zl; Zl has not yet
+// defined its 64-bit formats, and whether zlop belongs to the opcode follows its 48-bit formats.
+
+The fields `zlop` and `zlmaj` stand for the 64-bit major opcode, which Zl has not yet allocated (<<ztt-open>>).
+
+[%autowidth,float="center",align="center",cols="<,<,<",options="header"]
+|===
+|Bits |Field |Contents
+|11:7 |`md` |Destination register
+|14:12 |`fmt` |Format: 001 matrix multiply, 010 conversion, 011 memory, 100 elementwise
+|19:15 |`ms1`/`rs1` |First source register
+|24:20 |`ms2`/`rs2` |Second source register
+|31:25 |`op` |Operation within the format
+|38:37 |`f2` |Format-specific
+|47:39 |`td`, `rm`, `sat` |Destination specifier (<<ztt-specifiers>>)
+|52:48 |`t1` |Source specifier of the first source
+|57:53 |`t2` |Source specifier of the second source
+|63:58 |`f6` |Format-specific
+|===
+
+[#norm:Ztt_enc64_rsv]#A field that an instruction does not use is reserved and must be zero; an instruction in which it is not raises an illegal-instruction exception.#
+
+[#norm:Ztt_enc64_mm]#The matrix-multiply format, `fmt` = 001, holds the column field `kc` (<<ztt-enc-columns>>) in bits 60:58; bits 38:37 and 63:61 are reserved, except in insn:mmaccs[] (<<ztt-ops-mmaccs>>).#
+
+[[ztt-enc64-mm-fig]]
+.Matrix-multiply format.
+[wavedrom, , svg]
+....
+{reg:[
+    { bits: 5, name: '11111', attr: ['Zl'] },
+    { bits: 2, name: 'zlop' },
+    { bits: 5, name: 'md' },
+    { bits: 3, name: '001', attr: ['MM'] },
+    { bits: 5, name: 'ms1' },
+    { bits: 5, name: 'ms2' },
+    { bits: 7, name: 'op' },
+    { bits: 2, name: '11', attr: ['Zl'] },
+    { bits: 3, name: 'zlmaj' },
+    { bits: 2, name: '00' },
+    { bits: 5, name: 'td' },
+    { bits: 3, name: 'rm' },
+    { bits: 1, name: 'sat' },
+    { bits: 5, name: 't1' },
+    { bits: 5, name: 't2' },
+    { bits: 3, name: 'kc' },
+    { bits: 3, name: '000' }
+], config:{lanes: 2, hspace: 1024}}
+....
+
+[#norm:Ztt_enc64_cvt]#The conversion format, `fmt` = 010, holds `kc` in bits 60:58, the index `sd` of the destination in bits 63:61, and the index `s1` of the source in bits 55:53; bits 24:20, 38:37, and 57:56 are reserved.#
+An index selects a slot of a matrix register (<<ztt-slots>>) or a part of an accumulator register (<<ztt-ops-mcvt>>).
+`op` selects the register classes of the destination and the source.
+
+[[ztt-enc64-cvt-fig]]
+.Conversion format.
+[wavedrom, , svg]
+....
+{reg:[
+    { bits: 5, name: '11111', attr: ['Zl'] },
+    { bits: 2, name: 'zlop' },
+    { bits: 5, name: 'md' },
+    { bits: 3, name: '010', attr: ['CVT'] },
+    { bits: 5, name: 'ms1' },
+    { bits: 5, name: '00000' },
+    { bits: 7, name: 'op' },
+    { bits: 2, name: '11', attr: ['Zl'] },
+    { bits: 3, name: 'zlmaj' },
+    { bits: 2, name: '00' },
+    { bits: 5, name: 'td' },
+    { bits: 3, name: 'rm' },
+    { bits: 1, name: 'sat' },
+    { bits: 5, name: 't1' },
+    { bits: 3, name: 's1' },
+    { bits: 2, name: '00' },
+    { bits: 3, name: 'kc' },
+    { bits: 3, name: 'sd' }
+], config:{lanes: 2, hspace: 1024}}
+....
+
+[#norm:Ztt_enc64_mem]#The memory format, `fmt` = 011, holds the loads and stores of operand matrices, with the register transferred in `md`, the base address in `rs1`, and the leading dimension, or the descriptor of a partial-tile form (<<ztt-memory-partial>>), in `rs2`.
+Bits 43:41 hold the element-size code `es` (<<ztt-esize-table>>), and bits 40:39 hold `lg` = log~2~ _G_ for the group of a matrix-register operand; `lg` = 3 is reserved, as is a nonzero `lg` in an accumulator form.
+Bits 38:37 and 63:44 are reserved.#
+[#norm:Ztt_enc64_mem_op]#In `op`, bit 25 is set for a store, bit 26 for a transposing form, bit 27 for an accumulator form, and bit 28 for a partial-tile form; bits 31:29 are zero.#
+
+[[ztt-enc64-mem-fig]]
+.Memory format.
+[wavedrom, , svg]
+....
+{reg:[
+    { bits: 5, name: '11111', attr: ['Zl'] },
+    { bits: 2, name: 'zlop' },
+    { bits: 5, name: 'md' },
+    { bits: 3, name: '011', attr: ['MEM'] },
+    { bits: 5, name: 'rs1' },
+    { bits: 5, name: 'rs2' },
+    { bits: 7, name: 'op' },
+    { bits: 2, name: '11', attr: ['Zl'] },
+    { bits: 3, name: 'zlmaj' },
+    { bits: 2, name: '00' },
+    { bits: 2, name: 'lg' },
+    { bits: 3, name: 'es' },
+    { bits: 20, name: '00000000000000000000' }
+], config:{lanes: 2, hspace: 1024}}
+....
+
+[#norm:Ztt_enc64_ew]#The elementwise format, `fmt` = 100, holds the elementwise operations, with the compares (<<ztt-ops-elementwise>>), and the bitwise operations (<<ztt-ops-bitwise>>).
+Bits 31:26 of `op` hold the operation `fn` (<<ztt-enc64-fn-table>>), and bit 25, `a`, is set where the destination and the first source are accumulator registers (<<ztt-ops-acc>>).#
+[#norm:Ztt_enc64_ew_form]#Bits 60:58 hold `form`, which selects the second source (<<ztt-enc64-form-table>>), and `t2` names its datatype, which for a scalar operand is that of the source it replaces.
+An immediate has its bits 4:0 in bits 24:20 and its bits 6:5 in bits 38:37, and bits 63:61 hold the slot index `s2` of a second source that is a slot (<<ztt-slots>>).#
+[#norm:Ztt_enc64_ew_rsv]#A value of `fn` or `form` that is not listed is reserved, as is a `form` that the operation does not take.
+Bits 38:37 are reserved without an immediate, and bits 63:61 where the second source is not a slot.#
+// OPEN: the elementwise format is a proposal.  To confirm: t2 for a scalar operand, which
+// repeats a datatype that the operation implies; the split of the immediate; mod as a
+// value of fn; and the format of the reductions, which this format does not hold.
+
+The elementwise format is provisional, and the reductions have no encoding yet (<<ztt-open>>).
+
+[[ztt-enc64-ew-fig]]
+.Elementwise format.
+[wavedrom, , svg]
+....
+{reg:[
+    { bits: 5, name: '11111', attr: ['Zl'] },
+    { bits: 2, name: 'zlop' },
+    { bits: 5, name: 'md' },
+    { bits: 3, name: '100', attr: ['EW'] },
+    { bits: 5, name: 'ms1' },
+    { bits: 5, name: 'ms2/rs2/imm[4:0]' },
+    { bits: 1, name: 'a' },
+    { bits: 6, name: 'fn' },
+    { bits: 2, name: '11', attr: ['Zl'] },
+    { bits: 3, name: 'zlmaj' },
+    { bits: 2, name: 'imm[6:5]' },
+    { bits: 5, name: 'td' },
+    { bits: 3, name: 'rm' },
+    { bits: 1, name: 'sat' },
+    { bits: 5, name: 't1' },
+    { bits: 5, name: 't2' },
+    { bits: 3, name: 'form' },
+    { bits: 3, name: 's2' }
+], config:{lanes: 2, hspace: 1024}}
+....
+
+[[ztt-enc64-form-table]]
+.Second source of an elementwise instruction.
+[%autowidth,float="center",align="center",cols="^,<",options="header"]
+|===
+|`form` |Second source
+|000 |A register of the class of the destination, or none
+|001 |X register `rs2`, as a scalar operand
+|010 |Immediate, as a scalar operand
+|100 |Matrix-register operand that holds a tile, with `a` set (<<ztt-ops-acc>>)
+|110 |Row broadcast of a matrix-register operand, with `a` set
+|111 |Column broadcast of a matrix-register operand, with `a` set
+|011, 101 |_Reserved_
+|===
+
+[[ztt-enc64-fn-table]]
+.Operations of the elementwise format, in the order of their `fn`.
+[%autowidth,float="center",align="center",cols="<,<",options="header"]
+|===
+|`fn` |Operations
+|000000 to 000111 |insn:madd[], insn:msub[], insn:mmul[], insn:msmul[], insn:mmin[], insn:mmax[], insn:mneg[], insn:mabs[]
+|001000 |insn:mfma[]
+|001010, 001011 |insn:mmul2exp[], without and with `mod`
+|010000 to 010010 |insn:mexp2[], insn:mrec[], insn:mrsqrt[]
+|011000 to 011101 |insn:mcmpeq[], insn:mcmpne[], insn:mcmple[], insn:mcmpgt[], insn:mcmplt[], insn:mcmpge[]
+|100000 to 100110 |insn:mand[], insn:mandnot[], insn:mor[], insn:mornot[], insn:mxor[], insn:mbsel[], insn:mrol[]
+|===
+
+[[ztt-specifiers]]
+==== Operand Specifiers
+
+The datatypes of an instruction's operands are given by operand specifiers:
+
+[%autowidth,float="center",align="center",cols="<,<,>",options="header"]
+|===
+|Specifier |Fields |Width
+|Destination |type code, rounding mode `rm`, saturation `sat` |9 bits
+|Source |type code |5 bits
+|===
+
+<<ztt-encoding-64>> gives their positions in the encoding, and <<ztt-asm>> their assembly syntax.
+[#norm:Ztt_spec_rsv]#A specifier field value that the operation does not use, or that is reserved for the named datatype, raises an illegal-instruction exception.#
+
+[[ztt-encoding-map]]
+==== Encoding Map
+
+// Normative encoding tables for the 32-bit and 64-bit forms, and the table of
+// legal type combinations per operation.
+
+//

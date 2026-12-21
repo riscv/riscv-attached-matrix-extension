@@ -1,0 +1,55 @@
+[[ztt-ordering]]
+=== Memory Ordering and Exceptions
+
+This section specifies the alignment of Ztt memory accesses, their ordering with the other memory accesses of the hart, and the behavior of Ztt instructions that raise exceptions.
+
+[[ztt-memory-alignment]]
+==== Alignment
+
+[#norm:Ztt_ls_align]#Each element of 8 bits or more accessed by a Ztt load or store must be naturally aligned to its size.
+For smaller elements, each row must begin at a byte boundary, so _LD_ {times} _w_ must be a multiple of 8.
+Otherwise, the instruction raises an address-misaligned exception.#
+[#norm:Ztt_ls_align_whole]#The whole-register forms have no alignment requirement beyond bytes.#
+
+[[ztt-memory-model]]
+==== Memory Ordering
+
+The memory operations of a hart form two streams: the _Ztt stream_, made of the memory operations of Ztt instructions, and the _hart stream_, made of all its other memory operations, including vector loads and stores, AMOs, LR/SC, and cache-management operations.
+
+[#norm:Ztt_mm_within]#Within the Ztt stream, memory operations are ordered as by RVWMO at the instruction level, and, if the ext:ztso[] extension is implemented, by RVTSO at the instruction level.#
+[#norm:Ztt_ls_unordered]#Element accesses are unordered within an instruction.#
+[#norm:Ztt_ls_partial_ctrl]#Partial-tile forms have a control dependency on their row and column counts, rather than a data dependency.#
+
+[#norm:Ztt_mm_across]#A memory operation in one stream is ordered before a memory operation of the same hart in the other stream only if a FENCE instruction orders them, an acquire or release annotation orders them, or a syntactic dependency orders them, under the rules of RVWMO.
+Program order alone, even to overlapping addresses, does not order them, including when the ext:ztso[] extension is implemented.#
+[#norm:Ztt_mm_fence]#FENCE and FENCE.TSO apply their predecessor and successor sets to Ztt memory operations as to any other memory operation of the hart; a Ztt memory operation is a device input or output operation, or a memory read or write, according to the PMAs of the location it accesses.#
+[#norm:Ztt_mm_sfence]#SFENCE.VMA orders the implicit accesses for address translation made by Ztt memory operations as it does those of other memory operations.#
+[#norm:Ztt_mm_shared]#The memory operations that a matrix unit shared by several harts performs for a Ztt instruction belong to the Ztt stream of the hart that executed it.#
+
+[NOTE]
+====
+The two streams let a matrix unit access memory through its own path, like an agent separate from the hart, while FENCE instructions and synchronization idioms keep working unchanged.
+Data passed between the streams within a hart needs a fence:
+
+* a store in the hart stream read by a Ztt load: `fence w,r`;
+* a Ztt store read by a load in the hart stream: `fence w,r`;
+* a load in one stream followed by an overlapping store in the other: `fence r,w`;
+* overlapping stores in the two streams that must take effect in program order: `fence w,w`.
+
+A release annotation, such as on `amoswap.w.rl`, also orders older Ztt memory operations, so a lock release needs no additional fence.
+Taking a trap and executing an xRET instruction do not order the streams, so a handler that fills or copies a page for a faulting Ztt load or store executes a fence before the instruction is retried.
+====
+
+[[ztt-exceptions]]
+==== Exceptions and Instruction Restart
+
+[#norm:Ztt_exc_precise]#Ztt instructions raise exceptions precisely: when an exception is taken on a Ztt instruction, all older instructions have completed, and no younger instruction has changed architectural state.#
+[#norm:Ztt_exc_decode]#Apart from exceptions raised in fetching them and breakpoints, Ztt instructions other than loads and stores raise no exceptions other than illegal-instruction exceptions, which depend only on the instruction, on the extensions implemented and the ratio of RLEN to _N_, on the context-status fields csr::[ts] and csr::[fs] of csr:mstatus[] and csr:vsstatus[], on csr:frm[], and on XLEN.#
+
+NOTE: An implementation can therefore decide at decode whether such an instruction raises an exception, and dispatch it to a matrix unit without waiting for its completion.
+
+[#norm:Ztt_exc_ls_restart]#A Ztt load or store that raises an exception is restarted from its beginning when it is resumed.
+A load that raises an exception leaves its destination registers unchanged; a store that raises an exception may have written any part of its data to memory.#
+
+NOTE: Ztt has no counterpart to csr:vstart[].
+Restarting a store rewrites the elements written before the exception with the same values.

@@ -1,0 +1,189 @@
+[[ztt-ops-elementwise]]
+==== Elementwise Arithmetic
+
+The elementwise operations compute each element of the destination from the corresponding elements of the sources.
+They serve the steps of a kernel between matrix multiplies, such as scaling, activation functions, and normalization.
+
+[#norm:Ztt_ew_operands]#An elementwise operation applies to corresponding elements of matrix-register operands of one element width, each of which is one matrix register, or of accumulator registers as listed in <<ztt-acc-ops-table>>.#
+
+[[ztt-ops-ew-scalar]]
+===== Scalar Operands
+
+[#norm:Ztt_ew_scalar_form]#A _scalar operand_ takes the place of the last source of an operation, has the datatype of that source, and applies to every element.
+It is an X register or a 7-bit signed immediate in the instruction.#
+[#norm:Ztt_ew_scalar]#An X register supplies the encoding of a value of _w_ bits in its low _w_ bits; _w_ > XLEN is reserved.
+An immediate is sign-extended and supplies its low _w_ bits likewise; it is reserved where the scalar operand has a floating-point datatype.#
+[#norm:Ztt_ew_scalar_ops]#On matrix registers, insn:madd[], insn:msub[], insn:mmul[], insn:mmax[], insn:mmin[], insn:msmul[], insn:mfma[], and the compares take a scalar operand as their second source, insn:mmul2exp[] as its exponent, and insn:mrol[] as its rotate amount; the bitwise operations take none.
+On accumulators, <<ztt-acc-ops-table>> lists the operations that take one.#
+The first source is never a scalar: insn:msub[] subtracts the scalar, and a compare has it on the right.
+In assembly, a scalar operand is an X register name or an immediate.
+
+NOTE: Elementwise operations take no register groups (<<ztt-groups>>), so an _N_ {times} _N_ matrix of a 32-bit or 64-bit datatype in matrix registers takes two or four instructions.
+
+[[ztt-ops-arith]]
+===== Arithmetic
+
+[#norm:Ztt_ew_arith]#insn:madd[], insn:msub[], and insn:mmul[] compute _a_ + _b_, _a_ − _b_, and _a_ {times} _b_ of corresponding elements _a_ of the first and _b_ of the second source.
+For a floating-point datatype, the result is rounded as selected by `rm` and saturated as selected by `sat`.
+For an integer datatype, the result wraps or saturates as selected by `sat`, and an `rm` other than 0 is reserved.#
+[#norm:Ztt_ew_minmax]#insn:mmax[] and insn:mmin[] write the larger and the smaller of _a_ and _b_.
+For floating-point datatypes they are the maximumNumber and minimumNumber operations of IEEE 754-2019, as insn:fmax.s[] and insn:fmin.s[].
+An `rm` other than 0 and `sat` are reserved for them.#
+[#norm:Ztt_ew_msmul]#insn:msmul[] is a fixed-point multiply for signed integer datatypes of width _w_: it shifts _a_ {times} _b_ right by _w_ − 1, rounding as selected by `rm`, and saturates the result; `sat` = 0 is reserved.#
+
+NOTE: insn:msmul[] is the fractional multiply of the vector extension's insn:vsmul.vv[], and the scaling step of integer requantization.
+
+[#norm:Ztt_ew_mneg]#insn:mneg[] and insn:mabs[] compute −__a__ and {vbar}__a__{vbar} of each element _a_ of their source.
+For a floating-point datatype, they invert and clear the sign bit, as insn:fsgnjn.s[] and insn:fsgnjx.s[] do, raise no exception, and `sat` is reserved for them.
+For a signed integer datatype, the result for the most negative value wraps or saturates as selected by `sat`.
+An `rm` other than 0 is reserved for them.#
+
+[#norm:Ztt_ew_types]#The arithmetic operations support every integer datatype and every floating-point datatype except E8M0 and TF32; insn:msmul[] supports only signed integer datatypes, and insn:mneg[] and insn:mabs[] no unsigned integer datatype.
+The source and destination datatypes are equal.#
+
+[[ztt-ops-mfma]]
+===== Fused Multiply-Add
+
+[#norm:Ztt_mfma]#insn:mfma[] computes _d_ {times} _a_ + _b_ for corresponding elements _d_ of the destination, _a_ of the first source, and _b_ of the second source or a scalar operand, and writes it to the destination.
+The result is rounded once, as selected by `rm`, and saturated as selected by `sat`, as for insn:fmadd.s[].#
+[#norm:Ztt_mfma_types]#insn:mfma[] supports the floating-point datatypes of insn:madd[], and the source and destination datatypes are equal.#
+
+NOTE: Horner's rule evaluates a polynomial with one insn:mfma[] per coefficient, from an X register, rounding once per step where insn:mmul[] and insn:madd[] take two instructions and round twice.
+Polynomials approximate functions that insn:mexp2[], insn:mrec[], and insn:mrsqrt[] do not compose, such as erf in the exact form of GELU:
+
+[source,asm]
+----
+mmul    m6.fp32, m4.fp32, m4.fp32         # x^2, for x on a bounded range
+mfill.e32 m8, a3                          # c3
+mfma    m8.fp32, m6.fp32, a2              # c3 x^2 + c2
+mfma    m8.fp32, m6.fp32, a1
+mfma    m8.fp32, m6.fp32, a0              # p(x^2)
+mmul    m8.fp32, m8.fp32, m4.fp32         # erf(x), approximated by x p(x^2)
+----
+
+[[ztt-ops-mmul2exp]]
+===== Power-of-Two Scaling
+
+[#norm:Ztt_mmul2exp]#insn:mmul2exp[] computes each element of its destination as the corresponding element of its source multiplied by 2^__e__^, where the exponent _e_ is the corresponding element of a third operand of the signed integer datatype of the source's width, or a scalar or broadcast operand.
+The source and destination datatypes are equal.#
+
+[#norm:Ztt_mmul2exp_mod]#With the flag `mod` set, the exponent is reduced modulo the element width; `mod` is reserved for floating-point datatypes.#
+
+[#norm:Ztt_mmul2exp_fp]#For a floating-point datatype, the result is rounded as selected by `rm` and saturated as selected by `sat`.#
+[#norm:Ztt_mmul2exp_int]#For an integer datatype, an exponent _e_ {ge} 0 shifts left: the result is the low bits of the shifted value, or the saturated value when `sat` is set.
+An exponent _e_ < 0 shifts right by −__e__, arithmetically for a signed datatype and logically for an unsigned one, rounding the discarded bits as selected by `rm`.
+A right shift by the element width or more gives the result of shifting out all bits.#
+
+NOTE: With the integer rounding modes, a right shift by insn:mmul2exp[] is a plain shift for RDN and the rounding shift of the vector extension's insn:vssra.vv[] and insn:vssrl.vv[] for RNU, RNE, and ROD.
+The datatype's signedness selects the arithmetic or the logical shift.
+
+[#norm:Ztt_mmul2exp_types]#insn:mmul2exp[] supports every integer datatype and every floating-point datatype except E8M0 and TF32.#
+
+In assembly, the flag `mod` follows `rm` and `sat`:
+
+[source,asm]
+----
+mmul2exp acc0.int32, acc0.int32, a5, rnu       # acc0 = acc0 x 2^a5, rounded
+mmul2exp acc1.int32, acc1.int32, -7, rnu       # constant shift right by 7
+mmul2exp m2.bf16, m2.bf16, m4.int16            # per-element scaling
+----
+
+
+[[ztt-ops-mexp2]]
+===== Exponentials
+
+[#norm:Ztt_mexp2]#insn:mexp2[] computes 2^__x__^ of each element _x_ of its source.
+The source and destination datatypes are equal, and are FP16, BF16, or FP32.#
+[#norm:Ztt_mexp2_acc]#A result is 2^__x__^ if that is representable, and otherwise one of the two representable values adjacent to it; which one is implementation-defined, and depends only on _x_ and the datatype.#
+[#norm:Ztt_mexp2_special]#2^+{inf}^ is +{inf}, 2^−{inf}^ is +0, and a NaN gives the canonical NaN.
+A result beyond the largest finite value is +{inf}, or the largest finite value as selected by `sat`.
+The floating-point exception flags accrue as for a rounded result: NV for a signaling NaN, OF and UF for overflow and underflow, and NX for an inexact result.
+An `rm` other than 0 is reserved.#
+
+NOTE: Faithful rounding admits a table and a short polynomial on the fraction of _x_.
+The natural exponential is e^__x__^ = 2^__y__^ with _y_ = _x_ log~2~ e, and softmax folds the factor log~2~ e into the scaling of the scores:
+
+[source,asm]
+----
+msub    m4.fp32, m4.fp32, m6.fp32         # x - max of its row
+mmul    m4.fp32, m4.fp32, t0              # t0 holds log2(e), scaled
+mexp2   m4.fp32, m4.fp32
+----
+
+[[ztt-ops-mrec]]
+===== Reciprocal and Reciprocal Square Root
+
+[#norm:Ztt_mrec]#insn:mrec[] computes 1/__x__ and insn:mrsqrt[] computes 1/√__x__ of each element _x_ of its source.
+The source and destination datatypes are equal, and are FP16, BF16, or FP32.
+A result is rounded as for insn:mexp2[] (<<ztt-ops-mexp2>>).#
+[#norm:Ztt_mrec_special]#For insn:mrec[], 1/±0 is ±{inf} and raises DZ, and 1/±{inf} is ±0.
+For insn:mrsqrt[], 1/√±0 is ±{inf} and raises DZ, 1/√+{inf} is +0, and a source less than 0 gives the canonical NaN and raises NV.
+A NaN gives the canonical NaN, and raises NV if signaling.
+A result beyond the largest finite value is ±{inf}, or the largest finite value as selected by `sat`.
+The other floating-point exception flags accrue as for insn:mexp2[], and an `rm` other than 0 is reserved.#
+
+NOTE: A quotient _a_/__b__ is _a_ {times} 1/__b__, rounded twice.
+Softmax multiplies by the reciprocal of the row sums, and normalization by the reciprocal square root of the variance:
+
+[source,asm]
+----
+mrec    m6.fp32, m6.fp32                  # m6 holds the sum of each row
+mmul    m4.fp32, m4.fp32, m6.fp32         # softmax
+madd    m8.fp32, m8.fp32, t0              # variance + epsilon, from t0
+mrsqrt  m8.fp32, m8.fp32
+mmul    m10.fp32, m10.fp32, m8.fp32       # (x - mean) / sqrt(variance + epsilon)
+----
+
+[[ztt-ops-acc]]
+===== Operations on Accumulators
+
+[#norm:Ztt_acc_ops]#The elementwise operations of <<ztt-acc-ops-table>> also take accumulator registers as destination and first source, with the second operand forms listed.#
+
+[[ztt-acc-ops-table]]
+.Elementwise operations on accumulators.
+[%autowidth,float="center",align="center",cols="<,<,<",options="header"]
+|===
+|Operation |Second operand |Use
+|insn:madd[] |accumulator, matrix register, broadcast |Combining results, residual add, bias
+|insn:mmul[] |accumulator, broadcast, scalar |Gating, per-channel and per-tensor scale
+|insn:msmul[], insn:mmul2exp[] |scalar, broadcast |Requantization, per tensor or per channel
+|insn:mmax[], insn:mmin[] |scalar |ReLU and clamping
+|===
+
+[#norm:Ztt_acc_types]#An accumulator operand of an elementwise operation or of a reduction has the datatype INT32, UINT32, or FP32, of those that the operation supports.#
+
+[#norm:Ztt_acc_madd_m]#When the second operand of insn:madd[] is a matrix-register operand, it holds a tile (<<ztt-operands>>), and its datatype is one that converts exactly to the accumulator datatype; its elements are converted, and the sum is rounded once.#
+[#norm:Ztt_exact]#A datatype _converts exactly_ to another if every value of the first is a value of the second; <<ztt-exact-table>> lists the datatypes that do.#
+
+[[ztt-exact-table]]
+.Datatypes of a matrix-register operand that insn:madd[] adds to an accumulator.
+[%autowidth,float="center",align="center",cols="<,<",options="header"]
+|===
+|Accumulator datatype |Datatype of the matrix-register operand
+|FP32 |FP32, FP16, BF16, E2M1, E2M3, E3M2, E4M3, E5M2, and the integer datatypes of 16 bits or narrower
+|INT32 |INT32, and the integer datatypes of 16 bits or narrower
+|UINT32 |UINT32, and the unsigned integer datatypes of 16 bits or narrower
+|===
+
+NOTE: The operations of <<ztt-acc-ops-table>> let an accumulator be an operand without a spill to a matrix register; an implementation may execute one by converting the accumulator into an operand that no instruction names and operating on that operand.
+Other operations on accumulators, such as GELU, convert to a matrix register with insn:mcvt[] and continue there.
+
+[source,asm]
+----
+madd.row  acc0.fp32, acc0.fp32, m12x2.fp32     # bias per output column
+madd      acc0.fp32, acc0.fp32, m2.bf16        # residual add, widening
+mmax      acc0.fp32, acc0.fp32, x0             # ReLU: x0 holds +0.0
+mmul      acc2.fp32, acc2.fp32, t0             # scale by 1/sqrt(d), from t0
+msmul.row acc1.int32, acc1.int32, m14x2.int32, rmm  # per-channel multiplier
+----
+
+[[ztt-ops-bcast]]
+===== Row and Column Broadcasts
+
+A broadcast operand supplies one vector to every row or to every column of an operation on an accumulator.
+
+[#norm:Ztt_bcast_type]#A broadcast operand has the datatype of the accumulator, or INT32 as the exponent of insn:mmul2exp[].#
+[#norm:Ztt_bcast]#A broadcast operand is a vector _v_ taken from a matrix-register operand that holds a tile (<<ztt-operands>>).
+In the row form, written with the suffix `.row`, _v_ is row 0 of the tile, and element (_i_, _j_) of the result uses _v_~__j__~; in the column form, written `.col`, _v_ is column 0, and element (_i_, _j_) uses _v_~__i__~.#
+
+NOTE: A load with _LD_ = 0 and a column reduction (<<ztt-ops-reduce>>) write a vector to every row, where the row form reads it; a transposing load with _LD_ = 0 and a row reduction write it to every column, where the column form reads it.

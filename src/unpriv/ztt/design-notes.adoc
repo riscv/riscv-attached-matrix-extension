@@ -1,0 +1,180 @@
+= Ztt Design Notes and Open Decisions
+:doctype: article
+:sectnums:
+:toc: left
+:times: ×
+:leftarrow: ←
+
+// Companion document to the Ztt chapter (src/unpriv/ztt.adoc).
+// It is not included in the RISC-V ISA manual and has no normative content.
+// Build it on its own, for example:
+//   asciidoctor -r ./src/lib/macros.rb src/unpriv/ztt/design-notes.adoc
+
+This document accompanies the chapter "Ztt Family of Attached Matrix Extensions" of the RISC-V Instruction Set Manual, Volume I.
+It records the open decisions, the provisional choices of the current draft, candidate extensions, alternatives that were considered, the design rationale, and the outstanding work on the specification.
+Nothing in this document is normative; where it and the chapter differ, the chapter applies.
+
+Section names in this document refer to the sections of the chapter.
+
+== Open Architectural Decisions
+
+The chapter marks each of the following as not settled, in its section "Draft Status and Provisional Items" and in source comments next to the affected rules.
+Decision numbers are given where the source records one.
+
+[%autowidth,cols="<,<,<",options="header"]
+|===
+|Decision |Chapter section |Current provisional choice
+|Permitted ratios of RLEN to _N_ in ext:zttb[] |ext:zttb[] Base Attached Matrix Extension |RLEN = 16__N__, 8__N__, 4__N__, or 2__N__, a multiple of 64.
+|Minimum _N_ (decision 17) |Implementation-defined Constant Parameters |_N_ is a multiple of 4; no minimum is set.
+|CSR addresses of csr:amenlenb[] and csr:amerows[] |Architectural State |Not allocated; intended for the unprivileged read-only range next to csr:vlenb[].
+|Datatype combinations of the 32-bit short forms of the matrix multiplies |32-Bit Instructions |The table of `tc` codes is provisional.
+|64-bit major opcode |64-Bit Instructions |`zlop` and `zlmaj` are placeholders until Zl defines its 64-bit formats; whether `zlop` belongs to the opcode follows its 48-bit formats.
+|Elementwise format |64-Bit Instructions |A proposal. To confirm: `t2` for a scalar operand, which repeats a datatype that the operation implies; the split of the immediate; `mod` as a value of `fn`.
+|Encoding of the reductions |64-Bit Instructions |None; the elementwise format does not hold them.
+|Accumulator pairs as operands of elementwise operations and reductions |Operations on Accumulators, Reductions |With an accumulator operand, the chapter defines these operations for INT32, UINT32, and FP32 only.
+|Reserved value in csr:frm[] with a dynamic rounding mode |Rounding Modes; Supported Type Combinations and Illegal Instructions |The chapter reserves the behavior, as F does; the instruction pages raise an illegal-instruction exception.
+|Flags for an infinite result that is not an overflow, in a datatype without infinity |Floating-Point Arithmetic; Saturation |Open.
+|Name of insn:mmaccs[], the `.b16` suffix, and the widths of `r1` and `r2` |Block-Scaled Matrix Multiply |Provisional.
+|Membership of E2M3 and E3M2, which ext:zvvmm[] has no type token for, in the `ofp8` extensions |Block-Scaled Matrix-Multiply Extensions |Included in the table of the `ofp8` extensions.
+|Conversions of a whole register of elements narrower than 16 bits to or from an accumulator (`kc` > 0 with an accumulator operand) |Moves and Conversions |Not defined.
+|Partial-tile descriptor |Partial-Tile Forms |Provisional; a later revision may take the leading dimension and the counts in separate registers.
+|===
+
+The following decision is recorded in the source as taken:
+
+* Every NaN of E5M2 is quiet, also the one with a mantissa of 01 (rule `Ztt_fp_snan`).
+
+== Candidate Future Extensions
+
+The chapter does not define the following extensions.
+They are recorded as candidates, each to be specified in a subsection of its own with its dependencies, its instructions, and the "Included in" references of the instruction pages.
+
+Mixed-width matrix multiply::
+Sources of different element widths with the same _K_, the narrower source holding half or a quarter of a register (a slot of the instruction's columns, its index in bits 38:37).
+It depends on ext:zttb[]; with ext:zttg[], the wider source may also be a group, the narrower one then a register or a fraction of one.
+Open: a mixed-width block-scaled multiply competes with insn:mmaccs[] for bits 38:37.
+The chapter's rule that both sources hold _K_ columns (`Ztt_cols_mixed`) and its examples already refer to this extension.
+
+Quantization primitives (decision 15)::
+No further detail is recorded.
+
+Row moves to and from V (decision 16)::
+Moves between matrix registers and vector registers, requiring a vector extension.
+
+Weight-only quantization::
+The table of matrix-multiply combinations in use lists INT4 or FP8 {times} BF16 {rightarrow} FP32 as provided by no extension, because it needs per-group scales.
+
+== Alternatives Considered
+
+Placement of the scales of insn:mmaccs[]::
+The scales could be held in four places:
++
+* In registers of their own, which would add state, with its own loads and stores.
+* In the register of the source, which would then hold elements of two datatypes, and fewer than a block of the source.
+* In one matrix register for both sources, as ext:zvvmm[] holds them in `v0`.
+Each pair of A and B operands that are multiplied then needs a register of its own, built from the two arrays of scales.
+* In one matrix register for the A operands and one for the B operands, as the chapter specifies.
+
+Group size per operand::
+Encoding the group size of each operand separately would express the same set of instructions as the single column field `kc`, with more bits and with encodings whose operands differ in their numbers of columns.
+
+Further forms of insn:mmaccn[]::
+Sources narrower than 16 bits do not fit the register model: the _W_ products of a sub-dot-product would take their elements of B from _W_ rows instead of one 16-bit container, and a B of _K_ > _N_ rows would not be a register operand.
+Other sources of 16 bits or more would fit, but no kernel needs them in registers in both orientations; for operands from memory, a transposing load and insn:mmacc[] serve every datatype.
+
+== Design Rationale
+
+=== Number of Accumulator Registers
+
+Attention sets the count: it keeps its output, _d_/__N__ accumulators for a head dimension _d_, in accumulators across all blocks of keys, beside those for the scores and their row sums.
+Eight hold the forward pass at the common head dimensions of 64 and 128 at _N_ = 16, the latter over stored scores, and the backward pass at _d_ = 3__N__ in one pass; a larger head dimension takes further passes (see the attention examples of the software programming guide).
+More would add state to every context and every context switch without benefit to the other kernels, which a 2 {times} 4 block of a matrix multiply already serves.
+ext:zttb[] alone has four, for a 2 {times} 2 block: it lacks the operations on accumulators that attention uses, and with short rows the accumulator registers are most of its state.
+
+=== Contexts and Shared Matrix Units
+
+The state is architecturally per hart, but a matrix unit may hold several contexts: one context for one hart, several contexts for one hart, such as for an interactive and a real-time task, or contexts for several harts.
+Harts that share a unit have the same _N_ and RLEN.
+A context is only register contents, as Ztt has no datatype-configuration state; only loads and stores raise exceptions other than illegal-instruction exceptions, which are decided at decode; a unit may access memory through its own path; and register images do not depend on internal storage.
+A context can thus move between units, and software sees the configuration only through performance.
+
+=== Orientation of the Matrix Multiply
+
+insn:mmacc[] reads both sources along _K_, by rows, as the matrix multiply of ext:zvvmm[] does:
+
+* A transposing load of B and insn:mmacc[] give the result of a form that multiplies by B, because the numerics depend only on _k_.
+* Kernels, packing routines, and compilers carry over between ext:zvvmm[] and Ztt.
+
+insn:mmaccn[] multiplies by B as a register holds it, without a transposing load.
+Its motivating use is the attention backward pass.
+In the split forms of that pass, K, Q, and dO are each the B of one product and the B^T^ of another.
+Without insn:mmaccn[], each is loaded twice, once transposed.
+A single pass, which eight accumulators hold for at most _d_ = 3__N__, computes dQ^T^ = K^T^ dS^T^ from the dS^T^ it holds.
+Without insn:mmaccn[], that pass stores dS^T^ and reloads it as dS.
+The instruction is sized by that use: it has the datatypes of that pass, _K_ = _N_, and no form that transposes A.
+Software may use it for any product that fits these forms.
+
+insn:mmaccn[] reads B by columns, which an implementation that reads both sources by rows executes at a fraction of the rate or with an added transpose unit.
+It is therefore a separate extension, and software that does not find it uses a transposing load and insn:mmacc[].
+
+=== Scale Registers of the Block-Scaled Multiply
+
+A scale register is written by one load, and holds the scales of up to four operands, although a multiply reads at most 2__N__ bytes of a row.
+The scales of _a_ A operands and _b_ B operands serve the _a_ {times} _b_ products of a kernel.
+Such a kernel uses _a_ {times} _b_ accumulator registers, so with the eight of ext:zttc[] neither _a_ nor _b_ exceeds four unless the other is one.
+Because the registers are implied and a row is selected by two bits, the instruction fits the fields that insn:mmacc[] leaves unused.
+With two pairs, a kernel loads the scales of its next operands while its multiplies read those of the current ones.
+A row holds the scales of 32 columns for either block size, so that a source takes the same rows with blocks of 16 as with blocks of 32.
+
+=== Register and Immediate Forms of insn:mmul2exp[]
+
+The register form serves kernels that receive the shift at run time.
+Library kernels, such as those of XNNPACK, are compiled once for all layers and take the requantization shift as a parameter, and dynamic quantization computes it while the program runs.
+
+The immediate form serves kernels specialized for one layer, and scaling by a constant power of two.
+It saves a register and the instruction that loads it, and it reads no X register, so a decoupled matrix unit receives the operand with the instruction.
+
+=== Register Grouping and Numerical Implementation Flexibility
+
+The rationale for register groups, for the separate column field, and for the numerical model of the floating-point matrix multiplies is given in the notes of the chapter, next to the rules they explain: "Register Groups", "Operand Shapes and Column Counts", and "Matrix-Multiply Numerics".
+
+== Outstanding Specification Work
+
+* Instruction pages exist for insn:madd[], insn:mcvt[], insn:mexp2[], insn:mfill[], insn:mls.st[], insn:mls.tst[], insn:mmacc[], insn:mmaccn[], insn:mmax[], insn:mmul[], insn:mmul2exp[], insn:mmv.m.x[], insn:mmv.x.m[], insn:msa.st[], insn:mss.st[], and insn:mzero[] only.
+The other instructions, including insn:mmaccs[], the remaining elementwise operations, the compares, the bitwise operations, the reductions, the index matrices, insn:mdiscard[], the remaining load and store forms, and the partial-tile and whole-register forms, are specified by their families only.
+* The encoding map is not written.
+* The reductions have no encoding.
+* ext:ssttctx[] has headings and comments only.
+
+== Technical Issues for a Subsequent Review
+
+The following issues were identified in a technical review of the draft.
+The editorial revision of the chapter leaves them unchanged.
+
+* Scale-register capacity with short RLEN configurations.
+* Interaction of the two memory streams with the RVWMO load-value axiom and dependency rules.
+* Restart of accesses to non-idempotent memory.
+* Completion of the ext:ssttctx[] architecture.
+* Interaction of TS with SD and XS.
+* Conflicting rules for accumulator part indices.
+* Scope of the operand-width and register-group restrictions.
+* Cross-class insn:mmv[] aliases on short-row implementations.
+* Reserved dynamic rounding modes and static ROD.
+* Mandatory saturation for narrow floating-point formats.
+* Datatype restrictions for insn:mmul2exp[].
+* Short-form matrix-multiply encoding combinations.
+* Numerical reproducibility guarantees.
+* Mixed-width extension membership.
+* Missing instruction reference pages.
+* Incomplete encoding maps.
+* Numerical issues in the softmax example.
+* Register-count and numerical claims in the attention examples.
+
+=== Found During the Editorial Revision
+
+* The software examples stated that they require only ext:zttg[] for their register groups.
+Since ext:zttg[] depends on ext:zttb[] alone, examples that also use operations on accumulators require ext:zttc[] as well.
+The software programming guide now states the extensions of each example.
+* The examples assume RLEN = 16__N__ where they derive _N_ from csr:amenlenb[] (for example, the comment "2N" on `csrr t1, amenlenb`), although the chapter recommends reading _N_ from csr:amerows[].
+They therefore execute on ext:zttb[] only at RLEN = 16__N__.
+* The instruction-reference comment named a mnemonic of an earlier draft (`mmulacc.2d`); it now names `mls.st`.

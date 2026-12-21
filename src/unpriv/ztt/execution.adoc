@@ -1,0 +1,141 @@
+[[ztt-arith]]
+=== Common Execution Rules
+
+This section states the rules that the instruction families share: which instructions and datatype combinations an implementation provides, when an instruction raises an illegal-instruction exception, and how integer and floating-point results are computed, rounded, and saturated.
+The instruction families state only their own operations and their exceptions to these rules.
+The numerical model of the floating-point matrix multiplies is described with the matrix multiplies (<<ztt-matmul-numerics>>).
+
+[[ztt-legality]]
+==== Supported Type Combinations and Illegal Instructions
+
+// OPEN: whether the elementwise operations and reductions take accumulator pairs;
+// whether a reserved value in frm traps.
+
+An operation is defined for certain combinations of the datatypes of its operands, and an extension provides all those of its instructions.
+
+[#norm:Ztt_legal_combos]#An instruction that names a datatype combination that its operation does not support raises an illegal-instruction exception.#
+[#norm:Ztt_legal_mandatory]#An implementation of an extension supports every combination that this chapter defines for the instructions and operand forms of that extension, except those that depend on an extension it does not implement: ext:f[] or ext:d[] for the floating-point datatypes (<<ztt-extensions>>), and a 64-bit accumulation extension (<<ztt-ext-acc64>>).#
+<<ztt-legality-table>> summarizes the combinations.
+
+[[ztt-legality-table]]
+.Supported datatype combinations.
+[%autowidth,float="center",align="center",cols="<,<",options="header"]
+|===
+|Instructions |Datatypes
+|insn:mmacc[] |<<ztt-mmacc-table>>, and <<ztt-acc64-table>> with a 64-bit accumulation extension
+|insn:mmaccn[] |FP16, BF16, TF32, or FP32 sources, and an FP32 destination
+|insn:mmaccs[] |<<ztt-mx-table>>
+|insn:madd[], insn:msub[], insn:mmul[], insn:mmax[], insn:mmin[], insn:mmul2exp[], insn:mredmax[], insn:mredmin[] |One datatype: an integer datatype, or a floating-point datatype other than E8M0 and TF32
+|The same, with an accumulator operand |INT32, UINT32, or FP32, of those the operation supports (<<ztt-ops-acc>>)
+|insn:madd[] of a matrix-register operand to an accumulator |A source datatype that converts exactly to the destination datatype (<<ztt-exact-table>>)
+|insn:mneg[], insn:mabs[] |As insn:madd[], without the unsigned integer datatypes
+|insn:msmul[] |One signed integer datatype
+|insn:mfma[] |One floating-point datatype of insn:madd[]
+|insn:mexp2[], insn:mrec[], insn:mrsqrt[] |One of FP16, BF16, and FP32
+|Compares |Sources of one datatype of insn:madd[], and the unsigned integer datatype of their width as the destination
+|Bitwise operations, insn:mrol[] |One unsigned integer datatype
+|insn:mcvt[] |Any two datatypes, with the exceptions of <<ztt-ops-mcvt>>
+|Loads, stores, insn:mfill[], index matrices, and element moves |None; they carry an element size (<<ztt-esize-table>>)
+|===
+
+NOTE: Software thus tests for extensions and not for single combinations.
+A combination that only some implementations need, such as 64-bit accumulation, is an extension of its own.
+
+[#norm:Ztt_legal_rsv]#An instruction with an encoding that this chapter calls reserved raises an illegal-instruction exception.#
+[#norm:Ztt_legal_acc]#So does an instruction that names an accumulator register number of _R_ or more.#
+
+In summary, a Ztt instruction raises an illegal-instruction exception if:
+
+* csr::[ts] is Off, or csr::[fs] is Off and the instruction names a floating-point datatype (<<ztt-mstatus>>, <<ztt-fcsr>>);
+* an implemented extension does not provide it, with its operand forms, its datatypes, and the accumulator registers it names (<<ztt-extensions>>);
+* it names a reserved type code, or a datatype combination that its operation does not support;
+* a field holds a reserved value, or a field that the instruction does not use is not zero (<<ztt-specifiers>>, <<ztt-encoding-64>>);
+* the alignment of a register group or an accumulator pair, or the number of registers of an operand, is not valid (<<ztt-groups>>, <<ztt-acc-layout>>, <<ztt-enc-columns>>);
+* a slot or scale-row index is out of range (<<ztt-ops-mcvt>>, <<ztt-ops-mmaccs>>);
+* an X register supplies or receives an element wider than XLEN (<<ztt-ops-elementwise>>, <<ztt-ops-mmvxm>>, <<ztt-ops-const>>).
+
+The behavior of DYN while csr:frm[] holds a reserved value is not an encoding, and is reserved as in F (<<ztt-rounding>>).
+
+NOTE: A reserved encoding traps so that software cannot depend on its behavior before a later extension defines it, and so that the exception is decided at decode (<<ztt-exceptions>>).
+
+[[ztt-arith-int]]
+==== Integer Arithmetic
+
+An integer operation, one whose source and destination datatypes are all integer datatypes, computes each element exactly and then fits it to the destination datatype.
+
+[#norm:Ztt_int_model]#Each element of its result is the exact value of the operation on the values of its operands, each read in the datatype named for it.
+Where that value is not an integer, it is rounded to one as selected by `rm` (<<ztt-rounding>>); it is then wrapped or saturated to the destination datatype as selected by `sat` (<<ztt-saturation>>).#
+Only insn:msmul[] and a right shift by insn:mmul2exp[] yield values that are rounded.
+
+No case needs a rule of its own: where an operation widens, a signed source is sign-extended and an unsigned one zero-extended, and insn:msmul[] of the most negative value by itself saturates.
+With `sat` = 0, a sum, difference, or product has the same bits for a signed and an unsigned destination datatype of one width, so INT32 and UINT32 name the same accumulation in insn:mmacc[].
+
+[#norm:Ztt_int_noflags]#Integer operations accrue no flags: neither an inexact nor a saturated result is reported.#
+A result depends only on the instruction and its operands, and is the same on every implementation; the sum of a matrix multiply is exact, so it does not depend on the order of its products.
+
+[[ztt-arith-fp]]
+==== Floating-Point Arithmetic
+
+// DECIDED: every NaN of E5M2 is quiet, also the one with a mantissa of 01 (Ztt_fp_snan).
+// OPEN: whether an infinite result that is not an overflow raises a flag in a datatype
+// without infinity.
+
+A floating-point operation, one that names a floating-point datatype, follows IEEE 754-2019 cite:[ieee754-2019] as F does, for every datatype of <<ztt-type-code-table>>.
+
+[#norm:Ztt_fp_model]#Each element of its result is the exact value of the operation on the values of its operands, rounded once to the destination datatype as selected by `rm` (<<ztt-rounding>>) and then saturated as selected by `sat` (<<ztt-saturation>>).#
+The matrix multiplies (<<ztt-matmul-numerics>>) and insn:mexp2[], insn:mrec[], and insn:mrsqrt[] (<<ztt-ops-mexp2>>) round as specified there, and are the only operations whose results depend on the implementation.
+
+[#norm:Ztt_fp_formats]#A datatype of <<ztt-fp-format-table>> is rounded to as a binary format with the precision and the exponent range of its fields.#
+[#norm:Ztt_fp_tiny]#Tininess is detected after rounding.#
+[#norm:Ztt_fp_rod]#ROD rounds a result that is not exactly representable to the adjacent representable value whose least-significant significand bit is 1, and a result beyond the largest finite value to that value.#
+
+[#norm:Ztt_fp_snan]#A NaN of FP16, BF16, TF32, FP32, or FP64 is signaling if the most-significant bit of its mantissa is 0, as in F; the NaNs of E4M3, E5M2, and E8M0 are quiet, whatever their mantissa.#
+A TF32 element is read with its 13 least-significant mantissa bits as zero, so a NaN whose payload lies only in those bits is an infinity.
+
+[#norm:Ztt_fp_flags]#An instruction accrues in csr:fflags[] the bitwise OR of the flags raised for its elements (<<ztt-fcsr>>).#
+[#norm:Ztt_fp_inf_flags]#Replacing an infinite result (<<ztt-saturation>>) raises no flag of its own: the flags are those of the operation that produced the infinity.#
+
+NOTE: An instruction computes every element of its operands, as Ztt has no vector length, so elements that hold no data raise flags as the others do.
+A partial-tile load writes zero to them (<<ztt-memory-partial>>).
+
+[[ztt-rounding]]
+==== Rounding Modes
+
+[#norm:Ztt_rm]#The `rm` field selects how a result that is not exactly representable in the destination datatype is rounded.
+It takes the integer encodings when the source and destination datatypes are all integer datatypes, and the floating-point encodings otherwise.#
+
+[[ztt-rm-table]]
+.Rounding mode encoding.
+[%autowidth,float="center",align="center",cols="^,<,<",options="header"]
+|===
+|`rm` |Floating-point encodings |Integer encodings
+|000 |RNE |RNU
+|001 |RTZ |RNE
+|010 |RDN |RDN
+|011 |RUP |ROD
+|100 |RMM |RMM
+|101 |ROD, round to odd |RTZ
+|110 |_Reserved_ |RUP
+|111 |DYN |_Reserved_
+|===
+
+The floating-point encodings are those of <<norm:dyn_round_enc>>, with 101 assigned to round to odd; the integer encodings 000 to 011 are those of csr:vxrm[].
+[#norm:Ztt_rm_int_ext]#The integer encodings RMM, RTZ, and RUP round to nearest with ties away from zero, toward zero, and toward +{inf}, respectively.#
+
+NOTE: Integer RMM is the rounding of the requantization in common inference libraries, so a right shift by insn:mmul2exp[] can match them exactly.
+
+[#norm:Ztt_rm_dyn]#DYN selects the rounding mode in csr:frm[]; as in F, the behavior when csr:frm[] holds a reserved value is reserved.#
+[#norm:Ztt_rm_rod_int]#The floating-point encoding ROD is reserved when the destination datatype is an integer datatype.#
+
+[[ztt-saturation]]
+==== Saturation
+
+[#norm:Ztt_sat_int]#For an integer destination datatype, `sat` = 1 clamps a result that is out of range to the nearest representable value, and `sat` = 0 wraps it modulo 2^_n_^.#
+[#norm:Ztt_sat_fp2int]#A conversion from a floating-point to an integer datatype always saturates as in F, and raises NV when the source is NaN or out of range; `sat` = 0 is reserved for it.#
+
+[#norm:Ztt_sat_fp]#For a floating-point destination datatype, `sat` = 1 replaces an infinite result, whether it overflowed or is exact, by the largest finite value of the same sign; with `sat` = 0 an infinite result is infinity, or the canonical NaN for a datatype without infinity.#
+Overflow raises OF and NX in either case.
+[#norm:Ztt_sat_nonan]#E2M1, E2M3, and E3M2 always saturate, and `sat` = 0 is reserved for them; a NaN converts to their largest positive finite value and raises NV.#
+[#norm:Ztt_sat_e8m0]#For E8M0, a zero, negative, or NaN value converts to `0xff` and raises NV, and a positive value that rounds below 2^−127^ converts to 2^−127^ and raises UF and NX.#
+
+Integer saturation is not reported: it is requested by the destination specifier and its result is intended, so a flag would add state to no purpose.

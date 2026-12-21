@@ -1,0 +1,120 @@
+[[ztt-model]]
+=== Architectural State
+
+[#norm:Ztt_state]#Ztt adds to each hart 32 matrix registers, `m0` to `m31`, _R_ accumulator registers, `acc0` to ``acc``__R__``−1``, and the read-only CSRs csr:amenlenb[] and csr:amerows[].#
+A matrix multiply reads its operands from matrix registers and accumulates into an accumulator register.
+The other operations read and write matrix registers, and some also accumulator registers.
+
+The state is architecturally per hart.
+It consists of register contents only, as Ztt has no datatype-configuration state (<<ztt-datatypes>>).
+<<ext:ssttctx>> specifies how contexts are bound to harts, and how they are saved, restored, and virtualized.
+
+[[ztt-mregs]]
+==== Matrix Registers
+
+[#norm:Ztt_mreg]#Each matrix register holds _N_ rows of RLEN bits: _N_ {times} _N_ 16-bit elements when RLEN = 16__N__.#
+Each row of RLEN bits holds _T_ = RLEN/16 columns of 16-bit elements, one tile.
+<<ztt-operands>> describes how operands of other widths occupy matrix registers.
+
+[[ztt-accregs]]
+==== Accumulator Registers
+
+[#norm:Ztt_accreg]#Each accumulator register holds _N_ {times} _N_ 32-bit elements.#
+[#norm:Ztt_R]#There are _R_ = 8 accumulator registers, or _R_ = 4 where ext:zttc[] is not implemented (<<ext:zttb>>).#
+
+NOTE: Four accumulators hold a 2 {times} 2 block of a matrix multiply, and eight a 2 {times} 4 block or the output and the scores of the attention kernels of <<ztt-sw>>.
+
+[[ztt-amenlenb]]
+==== Matrix Row Byte Length (csr:amenlenb[]) Register
+
+[#norm:Ztt_amenlenb]#The _XLEN_-bit-wide read-only CSR csr:amenlenb[] holds RLEN/8, the length in bytes of a row of a matrix register.#
+// OPEN: CSR address, in the unprivileged read-only range next to vlenb.
+The addresses of csr:amenlenb[] and csr:amerows[] are not yet allocated (<<ztt-open>>).
+
+NOTE: The value in csr:amenlenb[] is a design-time constant in any implementation.
+
+NOTE: Software uses the row length in bytes to step addresses and to scale leading dimensions, without converting from _N_.
+
+[[ztt-amerows]]
+==== Matrix Row Count (csr:amerows[]) Register
+
+[#norm:Ztt_amerows]#The _XLEN_-bit-wide read-only CSR csr:amerows[] holds _N_, the number of rows of a matrix register.#
+// OPEN: CSR address, next to amenlenb.
+
+NOTE: _N_ is half the value of csr:amenlenb[] except in ext:zttb[] (<<ext:zttb>>), whose software reads both registers.
+
+[[ztt-mstatus]]
+==== Ztt Context Status in csr:mstatus[]
+
+[#norm:Ztt_mstatus_ts]#A Ztt context-status field, csr::[ts], is added to csr:mstatus[][26:25] and shadowed in csr:sstatus[][26:25].
+It is defined analogously to the floating-point context-status field, csr::[fs].#
+// TS (tile status); MS is used by Zvt.
+
+[#norm:Ztt_mstatus_ts_off]#Attempts to execute any Ztt instruction, or to access csr:amenlenb[] or csr:amerows[], raise an illegal-instruction exception when csr:mstatus[ts] is Off.#
+
+[#norm:Ztt_mstatus_ts_dirty]#When csr:mstatus[ts] is Initial or Clean, executing any instruction that changes Ztt state changes csr:mstatus[ts] to Dirty.
+Implementations may also change csr:mstatus[ts] from Initial or Clean to Dirty at any time, even when Ztt state does not change.#
+
+[#norm:Ztt_mstatus_sd]#If csr:mstatus[ts] is Dirty, csr:mstatus[sd] is 1; otherwise, csr:mstatus[sd] is set in accordance with existing specifications.#
+
+[[ztt-vsstatus]]
+==== Ztt Context Status in csr:vsstatus[]
+
+[#norm:Ztt_vsstatus_ts]#When the hypervisor extension is present, a Ztt context-status field, csr::[ts], is added to csr:vsstatus[][26:25].
+It is defined analogously to the floating-point context-status field, csr::[fs].#
+
+[#norm:Ztt_vsstatus_ts_off]#When V=1, both csr:vsstatus[ts] and csr:mstatus[ts] are in effect: attempts to execute any Ztt instruction, or to access csr:amenlenb[] or csr:amerows[], raise an illegal-instruction exception when either field is Off.#
+
+[#norm:Ztt_vsstatus_ts_dirty]#When V=1 and neither csr:vsstatus[ts] nor csr:mstatus[ts] is Off, executing any instruction that changes Ztt state changes both fields to Dirty.
+Implementations may also change csr:mstatus[ts] or csr:vsstatus[ts] from Initial or Clean to Dirty at any time, even when Ztt state does not change.#
+
+[#norm:Ztt_vsstatus_sd]#If csr:vsstatus[ts] is Dirty, csr:vsstatus[sd] is 1; otherwise, csr:vsstatus[sd] is set in accordance with existing specifications.#
+
+
+[[ztt-fcsr]]
+==== Floating-Point Exception Flags and Rounding Mode
+
+[#norm:Ztt_fflags]#Floating-point exceptions raised by Ztt instructions accrue in csr:fflags[], and the DYN rounding mode is that in csr:frm[].#
+Ztt has no exception-flag or rounding-mode state of its own.
+
+[#norm:Ztt_fs]#For the purposes of csr:mstatus[fs] and csr:vsstatus[fs], a Ztt instruction that names a floating-point datatype is a floating-point instruction that writes csr:fflags[].#
+
+NOTE: A matrix unit that completes Ztt instructions after the hart has retired them can merge their flags into csr:fflags[] late and in any order, because accrued flags never trap.
+Only accesses to csr:fflags[] and csr:fcsr[] must be ordered with older Ztt instructions: a read must observe their flags, and a write must not be overtaken by them, which an implementation may ensure by waiting for them to complete.
+csr:frm[] can be read when an instruction issues.
+Decoupled vector implementations face the same requirement.
+
+[[ztt-discard]]
+==== Context Discard
+
+[#norm:Ztt_mdiscard]#The insn:mdiscard[] instruction raises an illegal-instruction exception if csr:mstatus[ts] is Off, or, when V=1, if csr:vsstatus[ts] is Off.
+Otherwise, it sets csr:mstatus[ts] to Initial, and, when V=1, csr:vsstatus[ts].#
+[#norm:Ztt_mdiscard_state]#After insn:mdiscard[], the contents of all `m` and `acc` registers are UNSPECIFIED.#
+
+NOTE: insn:mdiscard[] need not write the registers.
+Software executes it where its use of Ztt state ends, so that the state is not saved on a context switch and an implementation can reclaim its storage.
+
+[[ztt-zvt]]
+==== Coexistence with Zvt
+
+[#norm:Ztt_Zvt_disjoint]#Ztt state and Zvt tile state are disjoint: no Ztt instruction reads or writes Zvt tile state, and no Zvt instruction reads or writes Ztt state.#
+Each has its own context-status field.
+
+NOTE: An implementation may share physical storage between the two, but must preserve both while both are live, for example by spilling one.
+A context status of Initial indicates that the corresponding state need not be preserved.
+
+[[ztt-reset]]
+==== State at Reset
+
+[#norm:Ztt_reset]#The matrix and accumulator registers can have arbitrary values at reset.#
+
+[[ztt-register-images]]
+==== Whole-Register Images
+
+[#norm:Ztt_mreg_image]#The image of a matrix register is its _N_{nbsp}{times}{nbsp}RLEN/8 bytes, row 0 first.#
+[#norm:Ztt_acc_image]#The image of an accumulator register is its _N_^2^ 32-bit elements in row-major order, each in little-endian byte order.#
+[#norm:Ztt_image_arch]#Images are independent of how an implementation stores registers internally; whole-register loads and stores transfer them unchanged.#
+
+The image of each register of an accumulator pair is therefore its _N_ {times} _N_/2 64-bit elements in row-major order, each in little-endian byte order.
+
+NOTE: The images are architectural so that debuggers, and contexts migrated between harts with the same _N_ and RLEN, observe the same bytes on every implementation.

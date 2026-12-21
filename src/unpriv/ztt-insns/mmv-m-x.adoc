@@ -40,9 +40,9 @@ Arguments::
 
 Description::
 [#norm:mmv_m_x_op]#insn:mmv.m.x[] writes the low _w_ bits of X register _rs1_ to element _k_ of matrix register _md_ and leaves its other elements unchanged.
-_k_ is the value of X register _rs2_, and element _k_ is element (⌊__k__/__C__⌋, _k_ mod _C_) of the _N_ {times} _C_ matrix that the register holds for the element width _w_ = 8{nbsp}{times}{nbsp}2^`ew`^ bits, with _C_ = RLEN/__w__.#
+_k_ is the value of X register _rs2_, and element _k_ is element (⌊__k__ / (RLEN/__w__)⌋, _k_ mod (RLEN/__w__)) of the _N_ {times} RLEN/__w__ matrix that the register holds for the element width _w_ = 8{nbsp}{times}{nbsp}2^`ew`^ bits.#
 +
-[#norm:mmv_m_x_range]#If _k_ is not less than _NC_, no element is written.#
+[#norm:mmv_m_x_range]#If _k_ is not less than _N_ {times} RLEN/__w__, no element is written.#
 
 Exceptions::
 [#norm:mmv_m_x_illegal]#_Illegal Instruction_ is raised if any of the following conditions holds:#
