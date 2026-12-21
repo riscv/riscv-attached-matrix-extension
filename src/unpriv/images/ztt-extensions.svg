@@ -28,13 +28,13 @@
  </g>
  <g stroke="#1a1a1a" fill="none">
   <path d="M96 26H267"/>
-  <path d="M346 26H497"/>
+  <path d="M60 14V6H540V7"/>
   <path d="M310 38V49"/>
   <path d="M540 38V49"/>
   <path d="M362 68H481"/>
   <path d="M592 68H629"/>
  </g>
- <path d="M274 26l-7 -4v8zM504 26l-7 -4v8zM310 56l-4 -7h8zM540 56l-4 -7h8zM488 68l-7 -4v8zM636 68l-7 -4v8z"/>
+ <path d="M274 26l-7 -4v8zM540 14l-4 -7h8zM310 56l-4 -7h8zM540 56l-4 -7h8zM488 68l-7 -4v8zM636 68l-7 -4v8z"/>
 
  <!-- Zttb: one register of RLEN = 4N beside an accumulator register of four parts -->
  <g transform="translate(8 24)">
@@ -80,13 +80,14 @@
 
  <!-- Zttg: a group of two registers -->
  <g transform="translate(111 24)">
-  <text x="520" y="106" text-anchor="middle">2N</text>
+  <text x="520" y="106" text-anchor="middle">2 × RLEN/16</text>
   <text x="520" y="122" text-anchor="middle" font-family="monospace">m4x2</text>
   <rect x="456" y="130" width="64" height="64" fill="#d9e6f5" stroke="#1a1a1a"/>
   <rect x="520" y="130" width="64" height="64" fill="#d9e6f5" stroke="#1a1a1a"/>
   <text x="488" y="166" text-anchor="middle" font-family="monospace">m4</text>
   <text x="552" y="166" text-anchor="middle" font-family="monospace">m5</text>
-  <text x="520" y="250" text-anchor="middle">operands of 2 or 4 registers:</text>
-  <text x="520" y="265" text-anchor="middle">wider elements, longer K</text>
+  <text x="520" y="242" text-anchor="middle">operands of 2 or 4 registers,</text>
+  <text x="520" y="270" text-anchor="middle">with Zttb or Zttc</text>
+  <text x="520" y="256" text-anchor="middle">wider elements, longer K</text>
  </g>
 </svg>

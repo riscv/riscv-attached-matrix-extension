@@ -10,7 +10,7 @@ Their registers are separate from the vector registers and from those of ext:zvt
 
 [#norm:Ztt_enc]#Instructions that name datatypes, and the loads and stores of operand matrices, use the 64-bit encoding of ext:zl[]; the other instructions, and short forms of frequent ones, use 32-bit encodings in the OP-VE major opcode.#
 
-The family consists of ext:ztt[], subsets of it for smaller matrix units, and extensions that add datatype combinations (<<ztt-extensions>>).
+The family consists of a base extension, modules that add to it, their combination ext:ztt[], and extensions that add datatype combinations (<<ztt-extensions>>).
 Supervisor management of Ztt contexts is specified by ext:ssttctx[] in the privileged architecture.
 
 This chapter is a draft.
@@ -29,36 +29,37 @@ Like VLEN, _N_ and RLEN scale loop bounds and strides, but not register numbers 
 === Extensions in the Ztt Family
 
 The family has two kinds of extensions.
-Five extensions provide the instructions and operand forms for matrix units of increasing size; their dependencies branch above ext:zttc[] (<<ztt-ext-overview>>).
+A base and three modules provide the instructions and operand forms, and an implementation combines them for its size and its market (<<ztt-ext-overview>>).
 The others each add datatype combinations to the matrix multiply (<<ztt-ext-acc64>>, <<ztt-ext-mx>>).
 <<ztt-compat>> states which software executes on which implementation.
 
 [[ztt-ext-overview]]
 ==== Overview
 
-A smaller matrix unit implements fewer forms, and its software runs on a larger one, as with the embedded vector extensions and V (<<ztt-ext-figure>>).
-The dependencies branch above ext:zttc[]: ext:zttc[] depends on ext:zttb[]; ext:zttg[] and ext:zttn[] each depend on ext:zttc[], and neither on the other; ext:ztt[] combines the two.
+ext:zttb[] is the base, which every implementation provides.
+ext:zttc[], ext:zttg[], and ext:zttn[] are modules that add to it: ext:zttc[] and ext:zttg[] each depend on ext:zttb[] alone, and ext:zttn[] depends on ext:zttc[] (<<ztt-ext-figure>>).
+An implementation provides the base and any combination of modules that meets these dependencies, and a profile states the combination it requires.
 
-ext:zttb[] is for the smallest units: each operand is one matrix register, whose rows may be shorter than those of the other extensions.
+ext:zttb[] serves the smallest units: each operand is one matrix register, whose rows may be shorter than those of the other extensions.
 ext:zttc[] fixes the row length, so that a matrix register holds an _N_ {times} _N_ matrix of 16-bit elements, and operates on accumulators in place.
-ext:zttg[] combines two or four matrix registers into one operand, which admits elements of 32 and 64 bits and gives a matrix multiply on narrower elements two or four times the inner dimension.
+ext:zttg[] combines two or four matrix registers into one operand, at any row length, which admits elements of 32 and 64 bits and gives a matrix multiply on narrower elements two or four times the inner dimension.
 ext:zttn[] adds the matrix multiply by B, which reads its second source by columns; its forms on register groups also require ext:zttg[].
-ext:ztt[] comprises ext:zttg[] and ext:zttn[].
+ext:ztt[] comprises the three modules.
 
 [[ztt-ext-figure]]
-.The extensions of the Ztt family and their operands. An arrow points to the extension that depends on its origin; ext:zttn[] is drawn for its single-register forms (_G_ = 1), which depend on ext:zttc[], and its register-group forms (_G_ > 1), which also depend on ext:zttg[]. Registers are drawn by rows and columns, a matrix register with 16-bit elements.
+.The extensions of the Ztt family and their operands. An arrow points to the extension that depends on its origin; ext:zttg[] depends on ext:zttb[] only, and ext:zttn[] is drawn for its single-register forms (_G_ = 1), which depend on ext:zttc[], and its register-group forms (_G_ > 1), which also depend on ext:zttg[]. Registers are drawn by rows and columns, a matrix register with 16-bit elements.
 image::ztt-extensions.svg[align="center",scaledwidth=90%]
 
 [[ztt-ext-table]]
 .Extensions of the Ztt family.
-[%autowidth,float="center",align="center",cols="<,<,<",options="header"]
+[%autowidth,float="center",align="center",cols="<,<,<,<",options="header"]
 |===
-|Extension |Dependencies |Adds
-|ext:zttb[] |– |The instructions other than insn:mmaccn[] and the operations on accumulators, on operands of one matrix register or one slot (<<ztt-slots>>)
-|ext:zttc[] |ext:zttb[], with RLEN = 16__N__ |Operations on accumulators (<<ztt-ops-acc>>), and the accumulator registers `acc4` to `acc7`
-|ext:zttg[] |ext:zttc[] |Operands of register groups (<<ztt-groups>>)
-|ext:zttn[] |ext:zttc[], ext:f[] |insn:mmaccn[]
-|ext:ztt[] |ext:zttg[], ext:zttn[] |–
+|Extension |Kind |Dependencies |Adds
+|ext:zttb[] |Base |– |The instructions other than insn:mmaccn[] and the operations on accumulators, on operands of one matrix register or one slot (<<ztt-slots>>)
+|ext:zttc[] |Module |ext:zttb[], with RLEN = 16__N__ |Operations on accumulators (<<ztt-ops-acc>>), and the accumulator registers `acc4` to `acc7`
+|ext:zttg[] |Module |ext:zttb[] |Operands of register groups (<<ztt-groups>>)
+|ext:zttn[] |Module |ext:zttc[], ext:f[] |insn:mmaccn[]
+|ext:ztt[] |Combination |ext:zttc[], ext:zttg[], ext:zttn[] |–
 |===
 
 [#norm:Ztt_ext_model]#Every extension of <<ztt-ext-table>> has the registers, the CSRs, and the context status of the programmer's model (<<ztt-model>>).#
@@ -76,14 +77,14 @@ Each extension that adds datatype combinations states the extensions it depends 
 [#norm:Ztt_ext_subset]#An instruction has the same encoding in every extension that includes it, and the same behavior for a given _N_ and RLEN.#
 An extension adds instructions, operand forms, and accumulator registers to those of the extensions it depends on, and changes none of them.
 
-Software written for an extension therefore executes unchanged on an implementation of any extension that depends on it: software for ext:zttc[] on ext:zttg[], ext:zttn[], and ext:ztt[], and software for ext:zttg[] or ext:zttn[] on ext:ztt[].
+Software written for a set of extensions therefore executes unchanged on an implementation that includes them: software for ext:zttc[] on ext:zttc[] with ext:zttg[], on ext:zttn[], and on ext:ztt[], and software for ext:zttc[] with ext:zttg[], or for ext:zttn[], on ext:ztt[].
 The reverse does not hold: an instruction of an extension that is not implemented raises an illegal-instruction exception (<<ztt-legality>>).
 
 Software does not assume values of _N_ and RLEN: it reads them from csr:amerows[] and csr:amenlenb[], and scales loop bounds and strides by them (<<ztt-params>>).
 In ext:zttc[] and the extensions that depend on it, RLEN is 16__N__, and such software executes for any _N_.
 In ext:zttb[], the ratio of RLEN to _N_ also varies between implementations.
 It changes one thing: an accumulator register converts to and from matrix registers in 16__N__/RLEN parts, so software that performs these conversions has one sequence for each ratio that it supports (<<ztt-portability>>).
-Software for ext:zttb[] thus executes unchanged on every implementation of ext:zttb[] with a ratio that it supports, and on ext:zttc[] and the extensions that depend on it if it supports RLEN = 16__N__.
+Software for ext:zttb[], with or without ext:zttg[], thus executes unchanged on every implementation of the same extensions with a ratio that it supports, and on ext:zttc[] with the same use of ext:zttg[] if it supports RLEN = 16__N__.
 
 The datatype combinations are not implied by an extension of <<ztt-ext-table>>: software tests separately for ext:f[] and ext:d[], and for each extension that adds datatype combinations.
 
@@ -105,7 +106,7 @@ The instructions that name an accumulator register are then insn:mmacc[], insn:m
 A ratio is therefore available only at an _N_ for which it gives such a row length: RLEN = 2__N__, for example, requires _N_ to be a multiple of 32.
 // OPEN: the permitted ratios of RLEN to N.
 This list of ratios is provisional (<<ztt-open>>).
-Each source of a matrix multiply is one register, so ext:zttb[] provides the combinations of <<ztt-mmacc-table>> with sources of 16 bits and narrower, at the _K_ of one register: from RLEN/16 for 16-bit sources to RLEN/2 for 2-bit sources.
+Without ext:zttg[], each source of a matrix multiply is one register, so ext:zttb[] provides the combinations of <<ztt-mmacc-table>> with sources of 16 bits and narrower, at the _K_ of one register: from RLEN/16 for 16-bit sources to RLEN/2 for 2-bit sources.
 
 A matrix-register operand then has fewer columns than an accumulator register, which converts in 16__N__/RLEN parts (<<ztt-ops-mcvt>>).
 
@@ -124,10 +125,12 @@ ext:zttg[] serves two purposes.
 It admits elements wider than 16 bits: a group of two registers of 32-bit elements, or of four of 64-bit elements, has the RLEN/16 columns of one register of 16-bit elements, and with RLEN = 16__N__ is an _N_ {times} _N_ matrix.
 And it lengthens the inner dimension: with sources of 16 bits and narrower in groups, a matrix multiply has two or four times the _K_ of single registers (<<ztt-g-table>>).
 
-[#norm:Ztt_ext_g]#ext:zttg[] depends on ext:zttc[] and adds the forms in which an operand occupies a group of two or four matrix registers (<<ztt-groups>>).#
+[#norm:Ztt_ext_g]#ext:zttg[] depends on ext:zttb[] and adds the forms in which an operand occupies a group of two or four matrix registers (<<ztt-groups>>).
+The group forms of an instruction that ext:zttc[] adds also require ext:zttc[].#
+It adds no accumulator registers, and groups follow the row length, so with ext:zttb[] alone a group of 32- or 64-bit elements holds RLEN/16 columns and converts to and from an accumulator register in parts (<<ztt-ops-mcvt>>).
 These are:
 
-* matrix multiplies with TF32 and FP32 sources, and those with two and four times the _K_ of ext:zttc[];
+* matrix multiplies with TF32 and FP32 sources, and those with two and four times the _K_ of single registers;
 * loads and stores of register groups;
 * conversions, operations with an accumulator operand, and index matrices whose matrix-register operand occupies a group.
 
@@ -141,7 +144,7 @@ Its FP16 and BF16 sources are single registers; its TF32 and FP32 sources are gr
 [[ext:ztt]]
 ==== ext:ztt[] Attached Matrix Extension
 
-[#norm:Ztt_ext_ztt]#ext:ztt[] comprises ext:zttg[] and ext:zttn[].#
+[#norm:Ztt_ext_ztt]#ext:ztt[] comprises ext:zttc[], ext:zttg[], and ext:zttn[].#
 
 // Candidate subextensions, one subsection each with dependencies, instruction list,
 // and Included-in references:
@@ -1847,7 +1850,7 @@ A result that goes to memory needs no such sequence: it is converted within the 
 NOTE: Software that is to execute on every implementation has one code path that uses ext:zttb[] only, with a conversion sequence for each ratio, and selects faster paths by the extensions that the implementation reports.
 For the datatypes of ext:zttb[], such a path computes every result of the other extensions, in a longer sequence:
 insn:mmaccn[] is insn:mmacc[] on a second source loaded by a transposing load, an operation on accumulators is an accumulator store, the operation on matrix registers, and an accumulator load, and a matrix multiply on register groups is two or four on single registers.
-Software whose matrix multiplies have TF32 or FP32 sources, or that uses an extension that adds datatype combinations, has no code path for ext:zttb[].
+Software whose matrix multiplies have TF32 or FP32 sources has a code path for ext:zttb[] only with ext:zttg[], and software that uses an extension that depends on ext:zttc[] has none.
 The extensions are separate because a column read of a source and access to the accumulators from the elementwise datapath are costly in a small matrix unit; which extension an execution environment provides is for a profile to state.
 
 [[ztt-cc]]
