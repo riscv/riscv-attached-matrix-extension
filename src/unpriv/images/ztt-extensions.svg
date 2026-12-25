@@ -10,7 +10,6 @@
 <g fill="#ffffff" stroke="#1a1a1a">
 <rect x="24" y="14" width="72" height="24"/>
 <rect x="418" y="14" width="72" height="24"/>
-<rect x="406" y="-28" width="96" height="24" stroke-dasharray="4 2"/>
 <rect x="188" y="56" width="96" height="24" stroke-dasharray="4 2"/>
 <rect x="582" y="56" width="96" height="24" stroke-dasharray="4 2"/>
 <rect x="566" y="-34" width="128" height="36" stroke-width="2"/>
@@ -18,7 +17,6 @@
 <g font-size="12" font-weight="bold" text-anchor="middle">
 <text x="60" y="30">Zttb</text>
 <text x="454" y="30">Zttc</text>
-<text x="454" y="-12">Zttc + Zttn</text>
 <text x="236" y="72">Zttb + Zttg</text>
 <text x="630" y="72">Zttc + Zttg</text>
 <text x="630" y="-19">Ztt</text>
@@ -27,15 +25,13 @@
 <g stroke="#1a1a1a" fill="none">
 <path d="M96 26H411"/>
 <path d="M96 38L181.1 54.7"/>
-<path d="M454 14V3"/>
 <path d="M284 68H575"/>
 <path d="M490 38L575.1 54.7"/>
-<path d="M502 -16H559"/>
 <path d="M630 56V9"/>
 </g>
-<path d="M418 26l-7 -4v8zM188 56L180.4 58.6L181.9 50.7zM454 -4l-4 7h8zM582 68l-7 -4v8zM582 56L574.4 58.6L575.9 50.7zM566 -16l-7 -4v8zM630 2l-4 7h8z"/>
+<path d="M418 26l-7 -4v8zM188 56L180.4 58.6L181.9 50.7zM582 68l-7 -4v8zM582 56L574.4 58.6L575.9 50.7zM630 2l-4 7h8z"/>
 <g transform="translate(-2 24)">
-<text x="52" y="106" text-anchor="middle">RLEN/16</text>
+<text x="60" y="106" text-anchor="middle" font-size="10">RLEN/16 (e16)</text>
 <text x="132" y="106" text-anchor="middle">N</text>
 <text x="52" y="122" text-anchor="middle" font-family="monospace">m4</text>
 <text x="132" y="122" text-anchor="middle" font-family="monospace">acc0</text>
@@ -48,13 +44,13 @@
 <g font-size="10.5" text-anchor="middle"><text x="108" y="144">0</text><text x="124" y="144">1</text><text x="140" y="144">2</text><text x="156" y="144">3</text></g>
 <path d="M124 198V212H52V204" stroke="#1a1a1a" fill="none"/>
 <path d="M52 197l-4 7h8z"/>
-<text x="99" y="227" text-anchor="end" font-family="monospace">mcvt</text>
-<text x="101" y="227">, part 1</text>
+<text x="119" y="227" text-anchor="end" font-family="monospace" font-size="10">mmv.m.a.e16</text>
+<text x="121" y="227" font-size="10">, part 1</text>
 <text x="104" y="250" text-anchor="middle">RLEN = 2N, 4N, 8N, or 16N</text>
-<text x="104" y="265" text-anchor="middle">4 accumulators · 4N shown</text>
+<text x="104" y="265" text-anchor="middle" font-size="10.5">lg = 00 (2–64b) · 4 acc · 4N</text>
 </g>
 <g>
-<g text-anchor="middle"><text x="248" y="130">N</text><text x="312" y="130">RLEN/16</text></g>
+<g text-anchor="middle"><text x="248" y="130">N</text><text x="316" y="130" font-size="10">2×RLEN/32</text></g>
 <g text-anchor="middle" font-family="monospace"><text x="248" y="146">acc0</text><text x="312" y="146">m4x2</text></g>
 <rect x="216" y="154" width="64" height="64" fill="#f4e7c9"/>
 <rect x="232" y="154" width="16" height="64" fill="#e3c57f"/>
@@ -65,10 +61,10 @@
 <path d="M312 154V218" stroke="#1a1a1a" stroke-width="0.8" fill="none"/>
 <path d="M240 222V236H312V229" stroke="#1a1a1a" fill="none"/>
 <path d="M312 222l-4 7h8z"/>
-<text x="268" y="251" text-anchor="end" font-family="monospace">mcvt</text>
-<text x="270" y="251">, part 1</text>
-<text x="278" y="274" text-anchor="middle">FP32 operand: 2 registers</text>
-<text x="278" y="289" text-anchor="middle">= 1 accumulator part · 4N</text>
+<text x="293" y="251" text-anchor="end" font-family="monospace" font-size="10">mmv.m.a.e32</text>
+<text x="295" y="251" font-size="10">, part 1</text>
+<text x="278" y="274" text-anchor="middle" font-size="10.5">lg = 01 (G = 2): 32-bit group</text>
+<text x="278" y="289" text-anchor="middle" font-size="10.5">= 1 acc part · longer K · 4N</text>
 </g>
 <g transform="translate(138 24)">
 <text x="268" y="106" text-anchor="middle">RLEN/16 = N</text>
@@ -79,8 +75,8 @@
 <rect x="332" y="130" width="64" height="64" fill="#e3c57f" stroke="#1a1a1a" stroke-width="1.5"/>
 <path d="M364 198V212H268V204" stroke="#1a1a1a" fill="none"/>
 <path d="M268 197l-4 7h8z"/>
-<text x="300" y="227" text-anchor="end" font-family="monospace">mcvt</text>
-<text x="302" y="227">, whole register</text>
+<text x="322" y="227" text-anchor="end" font-family="monospace" font-size="10">mmv.m.a.e16</text>
+<text x="324" y="227" font-size="10">, whole acc</text>
 <text x="316" y="250" text-anchor="middle">operations on accumulators</text>
 <text x="316" y="265" text-anchor="middle">8 accumulator registers</text>
 </g>
@@ -93,9 +89,9 @@
 <rect x="646" y="154" width="64" height="64" fill="#e3c57f" stroke="#1a1a1a" stroke-width="1.5"/>
 <path d="M678 222V236H586V229" stroke="#1a1a1a" fill="none"/>
 <path d="M586 222l-4 7h8z"/>
-<text x="600" y="251" text-anchor="end" font-family="monospace">mcvt</text>
-<text x="602" y="251">, whole register</text>
-<text x="630" y="274" text-anchor="middle">N × N FP32 tile in 2 registers</text>
-<text x="630" y="289" text-anchor="middle">groups of 4: 64-bit; longer K</text>
+<text x="636" y="251" text-anchor="end" font-family="monospace" font-size="10">mmv.m.a.e32</text>
+<text x="638" y="251" font-size="10">, whole acc</text>
+<text x="630" y="274" text-anchor="middle" font-size="10.5">N × N FP32 tile (lg = 01)</text>
+<text x="630" y="289" text-anchor="middle" font-size="10.5">lg = 10 (G = 4): FP64; longer K</text>
 </g>
 </svg>

@@ -13,14 +13,14 @@ Results of floating-point matrix multiplies depend on the implementation as desc
 
 Software for ext:zttb[] reads the row length from csr:amenlenb[] and _N_ from csr:amerows[], and steps the inner dimension by the row length.
 
-The part indices, slot indices, and destination registers of a conversion are fixed in the code, which makes a sequence that converts between accumulator and matrix registers specific to one ratio of RLEN to _N_ (<<ztt-compat>>).
+The part indices, slot indices, and destination registers of an accumulator-matrix move (insn:mmv.m.a[], insn:mmv.a.m[]) are fixed in the code, which makes a sequence that moves between accumulator and matrix registers specific to one ratio of RLEN to _N_ (<<ztt-compat>>).
 The sequence for RLEN = 16__N__ is the one that executes on ext:zttc[].
-A result that goes to memory needs no such sequence: it is converted within the accumulator registers and stored by an accumulator store, and neither instruction depends on the ratio.
+A result that goes to memory at its accumulator width is stored directly by an accumulator store, which does not depend on the ratio; narrowing an accumulator result to a smaller datatype moves it to matrix registers with insn:mmv.m.a[] and converts it with insn:mcvt[].
 
-NOTE: Software that is to execute on every implementation has one code path that uses ext:zttb[] only, with a conversion sequence for each ratio, and selects faster paths by the extensions that the implementation reports.
+NOTE: Software that is to execute on every implementation has one code path that uses ext:zttb[] only, with a move sequence for each ratio, and selects faster paths by the extensions that the implementation reports.
 For the datatypes of ext:zttb[], such a path computes every result of the other extensions, in a longer sequence:
 insn:mmaccn[] is insn:mmacc[] on a second source loaded by a transposing load, an operation on accumulators is an accumulator store, the operation on matrix registers, and an accumulator load, and a matrix multiply on register groups is two or four on single registers.
-Software whose matrix multiplies have TF32 or FP32 sources has a code path for ext:zttb[] only with ext:zttg[], and software that uses an extension that depends on ext:zttc[] has none.
+Every datatype combination of <<ztt-mmacc-table>>—including TF32 and FP32—and every 64-bit accumulation extension of <<ztt-acc64-table>> has a code path on ext:zttb[] alone (`lg` = 00) without ext:zttg[]; only software that uses an extension depending on ext:zttc[] requires RLEN = 16__N__.
 The modules are separate because a column read of a source and access to the accumulators from the elementwise datapath are costly in a small matrix unit.
 A profile states which modules an execution environment provides, and software written for that profile needs no code path without them.
 
@@ -42,7 +42,7 @@ The supported combinations are those of a single input width that machine-learni
 |===
 |A {times} B {rightarrow} C |Use |Provided by
 |E2M3 or E3M2 {times} E4M3 or E5M2 {rightarrow} FP32 |MX training with FP6 and FP8 operands |ext:zttb[]
-|TF32 {times} TF32 {rightarrow} FP32 |Training on FP32 data |ext:zttg[]
+|TF32 {times} TF32 {rightarrow} FP32 |Training on FP32 data |ext:zttb[]
 |INT2 {times} INT2 {rightarrow} INT32 |2-bit and ternary networks |ext:zttb[]
 |INT8 {times} INT8 {rightarrow} INT32 |FP64 emulation by the Ozaki scheme |ext:zttb[]
 |INT4 {times} INT8 {rightarrow} INT32 |4-bit weights, 8-bit activations |Mixed-width extension
@@ -54,7 +54,7 @@ The supported combinations are those of a single input width that machine-learni
 |INT4 or FP8 {times} BF16 {rightarrow} FP32 |Weight-only quantization |None: needs per-group scales
 |===
 
-Mixed widths fit the register model unchanged: the narrower source occupies the smaller register group, so that both have the same _K_.
+Mixed widths fit the register model unchanged: the wider source occupies _G_~max~ = 2^`lg`^ registers, and the narrower source occupies _G_~min~ = 2^`lg`^{nbsp}{times}{nbsp}__w__~min~/_w_~max~ registers (a smaller group, a full register, or a slot), so that both have the same _K_.
 
 [[ztt-sw-reductions]]
 ==== Composing Reductions

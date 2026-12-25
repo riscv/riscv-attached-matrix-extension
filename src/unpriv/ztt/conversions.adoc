@@ -1,47 +1,58 @@
 [[ztt-ops-mcvt]]
 ==== Moves and Conversions
 
-insn:mcvt[] converts elements between datatypes and between the two register classes.
-Its four forms move data between matrix-register operands and accumulator registers:
+This section specifies the instructions that move and convert elements:
 
-[[ztt-mcvt-forms-table]]
-.Forms of insn:mcvt[].
-[%autowidth,float="center",align="center",cols="<,<,<",options="header"]
-|===
-|Destination |Source |Columns converted
-|Matrix-register operand |Matrix-register operand |As encoded by `kc`; slots, registers, or groups of up to four registers
-|Matrix-register operand |Accumulator register |_T_: one part of the accumulator register into a tile or slot
-|Accumulator register |Matrix-register operand |_T_: a tile or slot into one part of the accumulator register
-|Accumulator register |Accumulator register |All _N_ columns
-|===
+* insn:mmv.m.a[] and insn:mmv.a.m[] move elements between accumulator registers and matrix registers by element width (`e16`, `e32`, or `e64`) without datatype conversion (<<ztt-ops-mmvma>>);
+* insn:mcvt[] converts elements between datatypes on matrix registers (<<ztt-ops-mcvt-mm>>), with the pseudoinstruction insn:mmv[] copying matrix registers without conversion;
+* insn:mmv.x.m[] and insn:mmv.m.x[] move single elements between matrix registers and X registers (<<ztt-ops-mmvxm>>).
 
-The pseudoinstruction insn:mmv[] moves bits without conversion, and insn:mmv.x.m[] and insn:mmv.m.x[] move single elements between matrix registers and X registers (<<ztt-ops-mmvxm>>).
+[[ztt-ops-mmvma]]
+===== Moves Between Accumulator and Matrix Registers
 
-[#norm:Ztt_mcvt]#insn:mcvt[] converts element (_r_, _c_) of its source from the source datatype to element (_r_, _c_) of its destination in the destination datatype.
-Its source and destination are each a matrix-register operand or an accumulator register; the four combinations have separate encodings.#
+[#norm:Ztt_mmvma]#insn:mmv.m.a[] moves elements from an accumulator register to a matrix-register operand, and insn:mmv.a.m[] moves elements from a matrix-register operand to an accumulator register.
+They carry an element width _w_ in {16, 32, 64} bits (`ew` = `01` for `e16`, `10` for `e32`, `11` for `e64`; `ew` = `00` is reserved), perform no rounding, saturation, or datatype conversion, and neither read csr:frm[] nor modify csr:fflags[].
+They are 32-bit instructions (<<ztt-encoding-32>>).#
 
-[#norm:Ztt_mcvt_tile]#Both operands hold the same number of columns (<<ztt-enc-columns>>), which is _T_, one tile (<<ztt-operands>>), when one is an accumulator register and the other a matrix-register operand.
-A matrix-register operand of element width _w_ < 16 with _T_ columns is slot _s_ of a register (<<ztt-slots>>).
-An accumulator operand designates an accumulator register, or an accumulator pair for a 64-bit datatype.#
-[#norm:Ztt_mcvt_part]#An accumulator operand converted to or from a matrix-register operand is part _t_ of its register, columns _t_{nbsp}{times}{nbsp}__T__ to (__t__ + 1){nbsp}{times}{nbsp}__T__ − 1.
-A register has _N_/__T__ = 16__N__/RLEN parts; with RLEN = 16__N__, the only part is the whole register.
-A conversion between two accumulator registers converts all _N_ columns.#
-[#norm:Ztt_mcvt_slot]#The slot index _s_ and the part index _t_ are encoded in the index field of their operand (<<ztt-encoding-64>>).
-A slot index of 16/__w__ or more, or a nonzero index for any other operand, raises an illegal-instruction exception.#
-[#norm:Ztt_mcvt_part_range]#The behavior of a conversion whose part index is 16__N__/RLEN or more is UNSPECIFIED.#
-[#norm:Ztt_mcvt_merge]#Writing a slot or a part leaves the rest of the register unchanged.#
-[#norm:Ztt_mcvt_overlap]#The source is read in full before the destination is written, so the two may overlap.#
+[#norm:Ztt_mmvma_width]#In insn:mmv.m.a[], the low _w_ bits of each source accumulator element (which is 32 bits wide by default, or 64 bits wide when a 64-bit accumulation extension is implemented) are extracted and packed tightly into the destination matrix-register operand.
+In insn:mmv.a.m[], each _w_-bit element of the source matrix-register operand is written to the low _w_ bits of the destination accumulator element, and the remaining upper bits of the accumulator element are written as zero.
+With `e64`, insn:mmv.m.a[] and insn:mmv.a.m[] are reserved unless a 64-bit accumulation extension (<<ztt-ext-acc64>>) is implemented.#
 
-In ext:zttb[] with RLEN < 16__N__, an accumulator register thus converts to and from matrix registers in parts:
-// OPEN: forms that convert a whole register of elements narrower than 16 bits (kc > 0
-// with an accumulator operand), where it holds no more than N columns.
+[#norm:Ztt_mmvma_tile]#Let _G_ = 2^`lg`^ in {1, 2, 4} be the register-group size of the matrix-register operand (`lg` in bits 11:10; `lg` = 11 is reserved, and `lg` {ne} 00 requires ext:zttg[]), and let _C_~m~ = _G_{nbsp}{times}{nbsp}RLEN/_w_ be its column capacity.
+Both operands transfer _C_ = min(_N_, _C_~m~) columns, selected by the 5-bit unsigned index `idx` (bits 24:20, `0` to `31`):#
+
+* If _C_~m~ {le} _N_, the matrix-register operand transfers all _C_~m~ columns of its _G_ registers, and `idx` selects part _t_ of the accumulator register: columns _t_{nbsp}{times}{nbsp}__C__~m~ to (_t_ + 1){nbsp}{times}{nbsp}__C__~m~ − 1.
+The accumulator has _P_~acc~ = _N_/_C_~m~ = _N_{nbsp}{times}{nbsp}__w__ / (_G_{nbsp}{times}{nbsp}RLEN) parts—at most 32 parts, reached at RLEN = 2__N__, `e64`, and `lg` = 00.
+* If _C_~m~ > _N_ (for example, `e16` with `lg` = 01 or 10 at RLEN = 16__N__), the entire accumulator register (_N_ columns) transfers with slot _s_ = `idx` of the matrix-register operand: columns _s_{nbsp}{times}{nbsp}__N__ to (_s_ + 1){nbsp}{times}{nbsp}__N__ − 1, out of _C_~m~/_N_ slots.
+
+[#norm:Ztt_mmvma_range]#The behavior is UNSPECIFIED if `idx` {ge} _N_/_C_~m~ (when _C_~m~ {le} _N_) or `idx` {ge} _C_~m~/_N_ (when _C_~m~ > _N_).
+Writing a part of an accumulator register or a slot of a matrix-register operand leaves the remaining columns of the destination unchanged.#
+
+In ext:zttb[] (`lg` = 00), an accumulator transfers directly with single matrix registers of 16, 32, or 64 bits in _N_/_C_~m~ parts; with ext:zttg[] (`lg` = 01 or 10), a 32-bit or 64-bit accumulator transfers in one instruction at RLEN = 16__N__:
 
 [source,asm]
 ----
-mmacc  acc0.int32, m0.int8, m1.int8          # K = RLEN/8
-mcvt   m4[0].int8, acc0[1].int32, sat        # part 1 of acc0 into slot 0 of m4
-mcvt   acc0.int8, acc0.int32, sat            # all columns, in place, for an e8 accumulator store
+mmv.m.a.e32 m4, acc0[1]                      # lg = 00 (Zttb): part 1 of acc0 into single m4
+mmv.m.a.e32 m4x2, acc0                       # lg = 01 (Zttg, RLEN = 16N): full acc0 into m4x2
+mmv.m.a.e16 m6, acc0                         # lg = 00 (RLEN = 16N): low 16 bits of each lane into m6
+mmv.a.m.e16 acc0, m6                         # zero-extend 16-bit elements into low 16 bits of acc0
+mmv.m.a.e64 m8, acc0[31]                     # lg = 00 (RLEN = 2N, acc64): last of 32 parts
 ----
+
+[[ztt-ops-mcvt-mm]]
+===== Matrix-to-Matrix Conversions
+
+[#norm:Ztt_mcvt]#insn:mcvt[] converts element (_r_, _c_) of a source matrix-register operand from its source datatype _t1_ to element (_r_, _c_) of a destination matrix-register operand in its destination datatype _td_.
+insn:mcvt[] operates on matrix-register operands (`op` = 0000000 in `fmt` = 010).#
+
+[#norm:Ztt_mcvt_tile]#Both operands hold the same number of columns _C_ = 2^`lg`^{nbsp}{times}{nbsp}RLEN/_w_~max~ (<<ztt-enc-columns>>), where _w_~max~ = max(_w_~d~, _w_~1~) is the wider element width.
+The wider operand occupies _G_~max~ = 2^`lg`^ consecutive matrix registers, and the narrower operand occupies _G_~min~ = 2^`lg`^{nbsp}{times}{nbsp}__w__~min~/_w_~max~ registers: a single register or aligned group when _G_~min~ {ge} 1, or a slot of 1/_G_~min~ per register when _G_~min~ < 1.#
+
+[#norm:Ztt_mcvt_slot]#The 5-bit destination index `sd` (bits 24:20) and 5-bit source index `s1` (bits 57:53) encode the slot index (`0` to `31`) of a slot operand (<<ztt-encoding-64>>).
+With _w_~max~ {le} 64 and _w_~min~ {ge} 2, a slot operand has at most _r_~eff~ = _w_~max~ / (2^`lg`^{nbsp}{times}{nbsp}__w__~min~) {le} 32 slots, so 5 bits cover every valid ratio.
+A slot index of _r_~eff~ or more, or a nonzero index for a non-slot operand, raises an illegal-instruction exception.#
+[#norm:Ztt_mcvt_merge]#Writing a slot leaves the rest of its matrix register unchanged.#
+[#norm:Ztt_mcvt_overlap]#The source is read in full before the destination is written, so the two may overlap.#
 
 [#norm:Ztt_mcvt_conv]#A result that is not exactly representable in the destination datatype is rounded as selected by `rm` (<<ztt-rounding>>) and saturated as selected by `sat` (<<ztt-saturation>>).
 An integer source is sign-extended if signed and zero-extended if unsigned.#
@@ -50,39 +61,36 @@ An integer source is sign-extended if signed and zero-extended if unsigned.#
 
 NOTE: Each supported conversion is exact through FP32 or ends in a datatype of 32 bits or more, so a converter with an FP32 internal format rounds once.
 Software converts the excluded pairs through FP32.
+To convert accumulator results to a narrower datatype (such as FP32 to BF16 or INT32 to INT8), software moves the accumulator data to matrix registers with insn:mmv.m.a[] and converts there with insn:mcvt[].
 
 [source,asm]
 ----
-mcvt  m4[0].e4m3, acc0.fp32                  # FP8 into slot 0, rounding mode DYN
-mcvt  m4[1].e4m3, acc1.fp32, rne             # slot 1: m4 is now an N x 2N operand
-mcvt  m6[2].int4, acc2.int32, sat            # INT32 to INT4, saturating
-mcvt  acc0.fp32, m2.bf16                     # widen a BF16 tile into an accumulator
-mcvt  m8x2.bf16, m0.int8                     # C = 2N: a whole INT8 register into BF16
-mcvt  acc1.int8, acc1.int32, sat             # in place, for an e8 accumulator store
+mmv.m.a.e32 m4x2, acc0                       # move FP32 accumulator to m4x2 (RLEN = 16N, Zttg)
+mcvt        m8.bf16, m4x2.fp32               # convert FP32 -> BF16 (G_max = 2, G_min = 1)
+mcvt        m6.bf16, m0[1].int8              # lg = 00 (Zttb): G_max = 1 (BF16), G_min = 1/2 (slot 1)
+mcvt        m8x2.bf16, m0.int8               # lg = 01 (Zttg): G_max = 2 (BF16), G_min = 1 (INT8)
+mcvt        m2[0].e4m3, m4x2.fp32, rne       # lg = 01 (Zttg): G_max = 2 (FP32), G_min = 1/2 (slot 0)
 ----
 
 [NOTE]
 ====
-Integer requantization scales an accumulator, shifts it right with rounding, and narrows it with saturation.
-After the scaling multiply, the shift and the narrowing are two instructions:
+Integer requantization scales an accumulator, shifts it right with rounding, moves the result to matrix registers, and narrows it with saturation:
 
 [source,asm]
 ----
-mmul2exp acc0.int32, acc0.int32, a5, rnu       # a5 < 0: round(acc0 x 2^a5)
-mcvt     m4[0].int8, acc0.int32, sat           # saturate to INT8
+mmul2exp    acc0.int32, acc0.int32, a5, rnu  # a5 < 0: round(acc0 x 2^a5)
+mmv.m.a.e32 m8x2, acc0                       # move INT32 accumulator to m8x2 (RLEN = 16N, Zttg)
+mcvt        m4[0].int8, m8x2.int32, sat      # saturate INT32 -> INT8 into slot 0 of m4
 ----
 ====
 
-The pseudoinstruction insn:mmv[] copies registers without conversion, using integer datatypes so that every bit is preserved:
+The pseudoinstruction insn:mmv[] copies matrix registers without conversion, using unsigned 16-bit elements so that every bit is preserved:
 
 [%autowidth,float="center",align="center",cols="<,<",options="header"]
 |===
 |Pseudoinstruction |Base instruction
-|`mmv md, ms` |`mcvt md.uint16, ms.uint16`
-|``mmv md``x__G__``, ms``x__G__ |``mcvt md``x__G__``.uint16, ms``x__G__``.uint16``
-|`mmv accd, accs` |`mcvt accd.uint32, accs.uint32`
-|`mmv mdx2, accs` |`mcvt mdx2.uint32, accs.uint32`
-|`mmv accd, msx2` |`mcvt accd.uint32, msx2.uint32`
+|`mmv md, ms` |`mcvt md.uint16, ms.uint16` (`lg` = 00)
+|``mmv md``x__G__``, ms``x__G__ |``mcvt md``x__G__``.uint16, ms``x__G__``.uint16`` (`lg` = log~2~ _G_)
 |===
 
 [[ztt-ops-mmvxm]]
@@ -97,13 +105,13 @@ If _k_ is not less than _N_ {times} RLEN/__w__, no element is written.#
 insn:mmv.x.m[] and insn:mmv.m.x[] are 32-bit instructions (<<ztt-encoding-32>>).
 
 NOTE: insn:mmv.x.m[] is the only Ztt instruction that writes an X register.
-A floating-point value continues in an F register through insn:fmv.w.x[] or insn:fmv.d.x[], and an accumulator element is read or written through a matrix register with insn:mcvt[].
+A floating-point value continues in an F register through insn:fmv.w.x[] or insn:fmv.d.x[], and an accumulator element is read or written through a matrix register with insn:mmv.m.a[] or insn:mmv.a.m[].
 
 [source,asm]
 ----
 mredmax.row acc0.fp32, acc0.fp32             # maximum of each row
 mredmax.col acc0.fp32, acc0.fp32             # every element holds the maximum of the tile
-mcvt        m4x2.fp32, acc0.fp32
+mmv.m.a.e32 m4, acc0[0]                      # single-register part 0 on Zttb/Zttc
 mmv.x.m.e32 a0, m4, x0                       # element 0
 fmv.w.x     fa0, a0
 mmv.m.x.e32 m4, a1, t1                       # element t1 of m4 = a1

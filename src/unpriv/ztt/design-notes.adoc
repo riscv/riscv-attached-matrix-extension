@@ -29,14 +29,14 @@ Decision numbers are given where the source records one.
 |CSR addresses of csr:amenlenb[] and csr:amerows[] |Architectural State |Not allocated; intended for the unprivileged read-only range next to csr:vlenb[].
 |Datatype combinations of the 32-bit short forms of the matrix multiplies |32-Bit Instructions |The table of `tc` codes is provisional.
 |64-bit major opcode |64-Bit Instructions |`zlop` and `zlmaj` are placeholders until Zl defines its 64-bit formats; whether `zlop` belongs to the opcode follows its 48-bit formats.
-|Elementwise format |64-Bit Instructions |A proposal. To confirm: `t2` for a scalar operand, which repeats a datatype that the operation implies; the split of the immediate; `mod` as a value of `fn`.
+|Elementwise format |64-Bit Instructions |A proposal. To confirm: `t2` for a scalar operand, which repeats a datatype that the operation implies; the split of `imm[6:5]` and `s2`; `mod` as a value of `fn`.
 |Encoding of the reductions |64-Bit Instructions |None; the elementwise format does not hold them.
-|Accumulator pairs as operands of elementwise operations and reductions |Operations on Accumulators, Reductions |With an accumulator operand, the chapter defines these operations for INT32, UINT32, and FP32 only.
+|64-bit accumulators as operands of elementwise operations and reductions |Operations on Accumulators, Reductions |With an accumulator operand, the chapter defines these operations for INT32, UINT32, and FP32 only.
 |Reserved value in csr:frm[] with a dynamic rounding mode |Rounding Modes; Supported Type Combinations and Illegal Instructions |The chapter reserves the behavior, as F does; the instruction pages raise an illegal-instruction exception.
 |Flags for an infinite result that is not an overflow, in a datatype without infinity |Floating-Point Arithmetic; Saturation |Open.
 |Name of insn:mmaccs[], the `.b16` suffix, and the widths of `r1` and `r2` |Block-Scaled Matrix Multiply |Provisional.
 |Membership of E2M3 and E3M2, which ext:zvvmm[] has no type token for, in the `ofp8` extensions |Block-Scaled Matrix-Multiply Extensions |Included in the table of the `ofp8` extensions.
-|Conversions of a whole register of elements narrower than 16 bits to or from an accumulator (`kc` > 0 with an accumulator operand) |Moves and Conversions |Not defined.
+|Reserved `lg` = 11 |Operand Shapes and Explicit `lg` Encoding |Reserved for a future _G_ = 8 extension.
 |Partial-tile descriptor |Partial-Tile Forms |Provisional; a later revision may take the leading dimension and the counts in separate registers.
 |===
 
@@ -50,10 +50,10 @@ The chapter does not define the following extensions.
 They are recorded as candidates, each to be specified in a subsection of its own with its dependencies, its instructions, and the "Included in" references of the instruction pages.
 
 Mixed-width matrix multiply::
-Sources of different element widths with the same _K_, the narrower source holding half or a quarter of a register (a slot of the instruction's columns, its index in bits 38:37).
-It depends on ext:zttb[]; with ext:zttg[], the wider source may also be a group, the narrower one then a register or a fraction of one.
+Sources of different element widths with the same _K_ = 2^`lg`^{nbsp}{times}{nbsp}RLEN/_w_~max~: the wider source occupies _G_~max~ = 2^`lg`^ registers, and the narrower source occupies _G_~min~ = 2^`lg`^{nbsp}{times}{nbsp}__w__~min~/_w_~max~ registers (a full register or smaller group when _G_~min~ {ge} 1, or a 1/__r__~eff~ slot of one register when _G_~min~ < 1, selected by a slot index in bits 38:37).
+It depends on ext:zttb[] (`lg` = 00) and scales seamlessly with ext:zttg[] (`lg` = 01 or 10).
 Open: a mixed-width block-scaled multiply competes with insn:mmaccs[] for bits 38:37.
-The chapter's rule that both sources hold _K_ columns (`Ztt_cols_mixed`) and its examples already refer to this extension.
+The chapter's rule (`Ztt_cols_mixed`) and its examples already refer to this extension.
 
 Quantization primitives (decision 15)::
 No further detail is recorded.
@@ -75,8 +75,8 @@ The scales could be held in four places:
 Each pair of A and B operands that are multiplied then needs a register of its own, built from the two arrays of scales.
 * In one matrix register for the A operands and one for the B operands, as the chapter specifies.
 
-Group size per operand::
-Encoding the group size of each operand separately would express the same set of instructions as the single column field `kc`, with more bits and with encodings whose operands differ in their numbers of columns.
+Explicit 2-bit `lg` vs. 3-bit `kc`::
+Using a single explicit 2-bit `lg` field in bits 59:58 across all 64-bit instructions eliminates `T = RLEN/16`, replaces `kc`, unifies the previously scattered `lg` positions and implicit _w_/16 rules, allows ext:zttb[] (`lg` = 00) to support 32-bit and 64-bit sources on single registers with no groups or pairs, and saves 1 bit in MM and CVT formats.
 
 Further forms of insn:mmaccn[]::
 Sources narrower than 16 bits do not fit the register model: the _W_ products of a sub-dot-product would take their elements of B from _W_ rows instead of one 16-bit container, and a B of _K_ > _N_ rows would not be a register operand.

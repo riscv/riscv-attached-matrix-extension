@@ -27,15 +27,16 @@ Encoding::
     { bits: 3, name: '000' },
     { bits: 2, name: '11', attr: ['Zl'] },
     { bits: 3, name: 'zlmaj' },
-    { bits: 2, name: '00' },
-    { bits: 2, name: 'lg' },
+    { bits: 4, name: '0000' },
     { bits: 3, name: 'es' },
-    { bits: 20, name: '00000000000000000000' }
+    { bits: 14, name: '00000000000000' },
+    { bits: 2, name: 'lg' },
+    { bits: 4, name: '0000' }
 ], config:{lanes: 2, hspace: 1024}}
 ....
 
 `p` is set for insn:mss.pst[].
-The full-tile form also has a 32-bit short form, for the element sizes and groups that `shape` encodes (<<ztt-enc32-shape-table>>):
+The single-register (`lg` = 00) full-tile form also has a 32-bit short form for every element size in <<ztt-esize-table>>:
 
 [wavedrom, , svg]
 ....
@@ -45,7 +46,7 @@ The full-tile form also has a 32-bit short form, for the element sizes and group
     { bits: 3, name: '100' },
     { bits: 5, name: 'rs1' },
     { bits: 5, name: 'rs2' },
-    { bits: 3, name: 'shape' },
+    { bits: 3, name: 'es' },
     { bits: 4, name: '0010', attr: ['MSS.ST'] }
 ], config:{lanes: 1, hspace: 1024}}
 ....
@@ -79,7 +80,7 @@ Exceptions::
 * csr:mstatus[ts] is Off, or V=1 and csr:vsstatus[ts] is Off.
 * `es` is 111, or `lg` is 3.
 * _G_ is 2 or 4, and ext:zttg[] is not implemented or _md_ is not a multiple of _G_.
-* A reserved field, bits 31:29, 38:37, or 63:44, is not 0.
+* A reserved field, bits 31:29, 40:37, 57:44, or 63:60, is not 0.
 
 +
 [#norm:mss_st_mem]#_Store/AMO Address Misaligned_ is raised if a stored element of 8 bits or more is not naturally aligned, or if _LD_ {times} _w_ is not a multiple of 8 for a smaller element size (<<ztt-memory-alignment>>).#
@@ -90,12 +91,12 @@ Operation::
 [source,sail]
 --
 mapping clause encdec64 = MSS_ST(md, rs1, rs2, es, lg, p)
-  <-> 0x00000 @ es @ lg @ 0b00 @ ZTT_ZLMAJ @ 0b11
+  <-> 0b0000 @ lg @ 0b00000000000000 @ es @ 0b0000 @ ZTT_ZLMAJ @ 0b11
     @ 0b000 @ p @ 0b001 @ rs2 @ rs1 @ 0b011 @ md @ ZTT_ZLOP @ 0b11111
 
-/* The short form: a full-tile store of a shape of ztt-enc32-shape-table. */
-mapping clause encdec = MSS_ST(md, rs1, rs2, es, lg, 0b0)
-  <-> 0b0010 @ ztt_shape(es, lg) @ rs2 @ rs1 @ 0b100 @ md @ 0b1110111
+/* The short form: a single-register (lg = 00) full-tile store. */
+mapping clause encdec = MSS_ST(md, rs1, rs2, es, 0b00, 0b0)
+  <-> 0b0010 @ es @ rs2 @ rs1 @ 0b100 @ md @ 0b1110111
 
 function clause execute MSS_ST(md, rs1, rs2, es, lg, p) = {
   if not(ztt_enabled()) then return Illegal_Instruction();

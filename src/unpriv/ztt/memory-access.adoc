@@ -6,7 +6,7 @@ The whole-register forms transfer the register image.
 The other forms transfer the operand matrix (<<ztt-operands>>) row by row, from a matrix in memory described by a base address and a leading dimension.
 Alignment, memory ordering, and the behavior on exceptions are specified in <<ztt-ordering>>.
 The whole-register forms are 32-bit instructions (<<ztt-encoding-32>>).
-The other forms use the 64-bit memory format (<<ztt-encoding-64>>); the full-tile forms of the common element sizes and groups also have 32-bit short forms.
+The other forms use the 64-bit memory format (<<ztt-encoding-64>>); the single-register full-tile matrix forms (_G_ = 1, for every element size) and the full-tile accumulator forms (`e8` to `e64`) also have 32-bit short forms.
 
 [[ztt-memory-encoding]]
 ===== Element Sizes
@@ -23,14 +23,14 @@ The other forms use the 64-bit memory format (<<ztt-encoding-64>>); the full-til
 |`e8` |010 |8 bits |yes |yes
 |`e16` |011 |16 bits |yes |yes
 |`e32` |100 |32 bits |yes |yes
-|`e64` |101 |64 bits |yes |pairs only
+|`e64` |101 |64 bits |yes |yes (with <<ztt-ext-acc64>>)
 |`p6` |110 |6 bits, packed |yes |no
 |===
 
 [#norm:Ztt_ls_esize_rsv]#The code 111 is reserved.#
 
 [#norm:Ztt_ls_p6]#`p6` transfers 6-bit elements stored four in three bytes in memory, element _k_ of a row occupying bits 6__k__ + 5 to 6__k__ of the row, numbering the bits of a row from bit 0 of its first byte; in a matrix register each element occupies an 8-bit container as in <<ztt-fp-formats>>.#
-[#norm:Ztt_ls_esize_reg]#A matrix-register operand of a load or store is a group of _G_ = 1, 2, or 4 registers (<<ztt-groups>>), given in the encoding, and is a matrix of _N_ rows and _G_{nbsp}{times}{nbsp}RLEN/__w__ columns for the element size _w_, with _w_ = 8 for `p6`.#
+[#norm:Ztt_ls_esize_reg]#A matrix-register operand of a load or store is a group of _G_ = 2^`lg`^ in {1, 2, 4} registers (<<ztt-groups>>), given explicitly by `lg` in bits 59:58 of the 64-bit memory format (and fixed to _G_ = 1 in the 32-bit single-register short forms), and is a matrix of _N_ rows and _G_{nbsp}{times}{nbsp}RLEN/__w__ columns for the element size _w_, with _w_ = 8 for `p6`.#
 
 [[ztt-memory-addressing]]
 ===== Strided and Transposing Forms
@@ -60,12 +60,12 @@ A row-major B of 2-, 4-, or 8-bit elements thus loads as B^T^ for insn:mmacc[], 
 [[ztt-memory-acc]]
 ===== Accumulator Loads and Stores
 
-[#norm:Ztt_ls_acc]#The accumulator forms, insn:mla.st[], insn:msa.st[], insn:mla.tst[], and insn:msa.tst[], transfer an accumulator register as the strided and transposing forms do, with element sizes of 4, 8, 16, and 32 bits.
-A load of a narrower element size writes the low bits of each 32-bit element and zeroes the others; a store writes the low bits.#
-[#norm:Ztt_ls_acc64]#With element size `e64`, the accumulator forms transfer an accumulator pair as an _N_ {times} _N_ matrix of 64-bit elements.
+[#norm:Ztt_ls_acc]#The accumulator forms, insn:mla.st[], insn:msa.st[], insn:mla.tst[], and insn:msa.tst[], transfer a single accumulator register as the strided and transposing forms do, with element sizes of 4, 8, 16, and 32 bits.
+A load of an element size narrower than the accumulator's element width writes the low bits of each element and zeroes the upper bits; a store writes the low bits.#
+[#norm:Ztt_ls_acc64]#With element size `e64`, the accumulator forms transfer an accumulator register (`acc0` to ``acc``__R__``−1``) as an _N_ {times} _N_ matrix of 64-bit elements.
 They are reserved unless a 64-bit accumulation extension (<<ztt-ext-acc64>>) is implemented.#
 
-NOTE: An accumulator store of the narrower element sizes can store a result that insn:mcvt[] has converted in place within the accumulator register (<<ztt-ops-mcvt>>), without a conversion sequence through matrix registers.
+NOTE: Narrowing an accumulator result to a smaller datatype before storing is performed by moving the accumulator to matrix registers with insn:mmv.m.a[], converting with insn:mcvt[], and storing with insn:mss.st[].
 
 [[ztt-memory-partial]]
 ===== Partial-Tile Forms
@@ -122,4 +122,4 @@ The counts also tell an implementation which elements are zero; the product of a
 ===== Whole-Register Forms
 
 [#norm:Ztt_ls_whole]#insn:mls.1r[] and insn:mss.1r[] transfer the image of one matrix register, _N_{nbsp}{times}{nbsp}RLEN/8 bytes, between the register and consecutive bytes starting at the address in `rs1`.
-insn:mla.1r[] and insn:msa.1r[] do the same for the image of an accumulator register, 4__N__^2^ bytes.#
+insn:mla.1r[] and insn:msa.1r[] do the same for the image of one accumulator register: 4__N__^2^ bytes by default, or 8__N__^2^ bytes when a 64-bit accumulation extension (<<ztt-ext-acc64>>) is implemented.#

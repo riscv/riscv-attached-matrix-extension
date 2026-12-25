@@ -8,7 +8,7 @@ The numerical model of the floating-point matrix multiplies is described with th
 [[ztt-legality]]
 ==== Supported Type Combinations and Illegal Instructions
 
-// OPEN: whether the elementwise operations and reductions take accumulator pairs;
+// OPEN: whether the elementwise operations and reductions take 64-bit accumulators;
 // whether a reserved value in frm traps.
 
 An operation is defined for certain combinations of the datatypes of its operands, and an extension provides all those of its instructions.
@@ -23,7 +23,7 @@ An operation is defined for certain combinations of the datatypes of its operand
 |===
 |Instructions |Datatypes
 |insn:mmacc[] |<<ztt-mmacc-table>>, and <<ztt-acc64-table>> with a 64-bit accumulation extension
-|insn:mmaccn[] |FP16, BF16, TF32, or FP32 sources, and an FP32 destination
+|insn:mmaccn[] |FP16, BF16, TF32, or FP32 sources with an FP32 destination, or FP64 with Zttfp64mm
 |insn:mmaccs[] |<<ztt-mx-table>>
 |insn:madd[], insn:msub[], insn:mmul[], insn:mmax[], insn:mmin[], insn:mmul2exp[], insn:mredmax[], insn:mredmin[] |One datatype: an integer datatype, or a floating-point datatype other than E8M0 and TF32
 |The same, with an accumulator operand |INT32, UINT32, or FP32, of those the operation supports (<<ztt-ops-acc>>)
@@ -34,8 +34,8 @@ An operation is defined for certain combinations of the datatypes of its operand
 |insn:mexp2[], insn:mrec[], insn:mrsqrt[] |One of FP16, BF16, and FP32
 |Compares |Sources of one datatype of insn:madd[], and the unsigned integer datatype of their width as the destination
 |Bitwise operations, insn:mrol[] |One unsigned integer datatype
-|insn:mcvt[] |Any two datatypes, with the exceptions of <<ztt-ops-mcvt>>
-|Loads, stores, insn:mfill[], index matrices, and element moves |None; they carry an element size (<<ztt-esize-table>>)
+|insn:mcvt[] |Matrix-to-matrix only: any two datatypes, with the exceptions of <<ztt-ops-mcvt-mm>>
+|Loads, stores, insn:mmv.m.a[], insn:mmv.a.m[], insn:mfill[], index matrices, and element moves |None; they carry an element size or width (<<ztt-esize-table>>, <<ztt-encoding-32>>)
 |===
 
 NOTE: Software thus tests for extensions and not for single combinations.
@@ -50,7 +50,7 @@ In summary, a Ztt instruction raises an illegal-instruction exception if:
 * an implemented extension does not provide it, with its operand forms, its datatypes, and the accumulator registers it names (<<ztt-extensions>>);
 * it names a reserved type code, or a datatype combination that its operation does not support;
 * a field holds a reserved value, or a field that the instruction does not use is not zero (<<ztt-specifiers>>, <<ztt-encoding-64>>);
-* the alignment of a register group or an accumulator pair, or the number of registers of an operand, is not valid (<<ztt-groups>>, <<ztt-acc-layout>>, <<ztt-enc-columns>>);
+* the alignment of a register group or the explicit `lg` field is not valid (`lg` = 11 is reserved; `lg` {ne} 00 requires ext:zttg[]) (<<ztt-groups>>, <<ztt-enc-columns>>);
 * a slot or scale-row index is out of range (<<ztt-ops-mcvt>>, <<ztt-ops-mmaccs>>);
 * an X register supplies or receives an element wider than XLEN (<<ztt-ops-elementwise>>, <<ztt-ops-mmvxm>>, <<ztt-ops-const>>).
 

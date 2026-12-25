@@ -42,6 +42,10 @@ include::../ztt-insns/mmul.adoc[]
 
 include::../ztt-insns/mmul2exp.adoc[]
 
+include::../ztt-insns/mmv-a-m.adoc[]
+
+include::../ztt-insns/mmv-m-a.adoc[]
+
 include::../ztt-insns/mmv-m-x.adoc[]
 
 include::../ztt-insns/mmv-x-m.adoc[]

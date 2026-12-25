@@ -5,7 +5,7 @@ Ztt instructions have two lengths.
 Instructions that name no datatype, and short forms of the most frequent of the others, are 32-bit instructions in the OP-VE major opcode (<<ztt-encoding-32>>).
 Instructions that name datatypes, and the loads and stores of operand matrices, are 64-bit instructions in the encoding of the long-instruction extension (<<ztt-encoding-64>>).
 A short form has the semantics of the 64-bit instruction with the same operands.
-The number of columns of the matrix-register operands, and with it the registers that an operand occupies, is encoded as described in <<ztt-enc-columns>>.
+The register-group size and column count of matrix-register operands are encoded explicitly via `lg` as described in <<ztt-enc-columns>>.
 
 [[ztt-encoding-32]]
 ==== 32-Bit Instructions
@@ -29,10 +29,10 @@ The number of columns of the matrix-register operands, and with it the registers
 
 [[ztt-enc32-table]]
 .32-bit instructions.
-[%autowidth,float="center",align="center",cols="<,<,<",options="header"]
+[float="center",align="center",cols="<18,<44,<38",options="header"]
 |===
 |`funct7` |Instructions |Other fields
-|`00` _s_ _t_ `shape` |Loads and stores of matrix registers |`md`, base address `rs1`, leading dimension `rs2`
+|`00` _s_ _t_ `es` |Single-register loads and stores of matrix registers (_G_ = 1) |`md`, base address `rs1`, leading dimension `rs2`
 |`010` _s_ _t_ `ew` |Loads and stores of accumulator registers |`md`, base address `rs1`, leading dimension `rs2`
 |`0110000` |One-register instructions |<<ztt-enc32-one-table>>
 |`0110001` |insn:mid.row[], insn:mid.col[] |`md`; bit 24 set for insn:mid.col[], `ew` in bits 23:22, `lg` in bits 21:20
@@ -41,28 +41,16 @@ The number of columns of the matrix-register operands, and with it the registers
 |`01110` `ew` |insn:mmv.m.x[] |`md`, value `rs1`, element number `rs2`
 |`01111` _xx_ |Reserved for ext:ssttctx[] |
 |`10` _n_ `tc` |Short forms of insn:mmacc[] (_n_ = 0) and insn:mmaccn[] (_n_ = 1) |<<ztt-enc32-mm-table>>
-|`11` _xxxxx_ |_Reserved_ |
+|`1100` _d_ `ew` |insn:mmv.m.a[] (_d_ = 0), insn:mmv.a.m[] (_d_ = 1) |`acc` in bits 9:7, `lg` in bits 11:10, matrix register `m` in bits 19:15, 5-bit part/slot index `idx` in bits 24:20 (`ew` = 00 reserved)
+|`1101` _xxx_–`1111` _xxx_ |_Reserved_ |
 |===
 
-[#norm:Ztt_enc32_ew]#`ew` gives an element width of 8{nbsp}{times}{nbsp}2^`ew`^ bits, and `lg` = log~2~ _G_ a group of _G_ registers; `lg` = 3 is reserved.#
+[#norm:Ztt_enc32_ew]#In <<ztt-enc32-table>>, `es` is the 3-bit element-size code of <<ztt-esize-table>> (`e2` to `e64` and `p6`; 111 reserved), `ew` is a 2-bit element width giving 8{nbsp}{times}{nbsp}2^`ew`^ bits (`00`=`e8`, `01`=`e16`, `10`=`e32`, `11`=`e64`), and `lg` = log~2~ _G_ selects a group of _G_ = 2^`lg`^ registers (`lg` = 11 is reserved for a future _G_ = 8 extension).#
 
 [#norm:Ztt_enc32_ls]#A 32-bit load or store is a short form of the full-tile load or store of the 64-bit memory format (<<ztt-encoding-64>>) with the same operands.
-_s_ is set for a store and _t_ for a transposing form; `shape` gives the element size and the group of a matrix-register operand (<<ztt-enc32-shape-table>>), and `ew` the element size of an accumulator form.#
+_s_ is set for a store and _t_ for a transposing form; for a matrix-register operand, the group is fixed to _G_ = 1 (`lg` = 00) and `es` gives the element size (<<ztt-esize-table>>, with `p6` reserved when _t_ = 1 and 111 reserved); for an accumulator operand, `ew` gives the element size (`e8` to `e64`).#
 
-[[ztt-enc32-shape-table]]
-.Element size and group of a 32-bit load or store of matrix registers.
-[%autowidth,float="center",align="center",cols="^,<,^",options="header"]
-|===
-|`shape` |Element size |_G_
-|000 |`e8` |1
-|001 |`e8` |2
-|010 |`e8` |4
-|011 |`e16` |1
-|100 |`e16` |2
-|101 |`e16` |4
-|110 |`e32` |2
-|111 |`e64` |4
-|===
+NOTE: Matrix-register loads and stores of register groups (_G_ = 2 or 4, `lg` {ne} 00) and partial-tile forms use the 64-bit memory format.
 
 [[ztt-enc32-one-table]]
 .One-register instructions, `funct7` = 0110000.
@@ -81,8 +69,8 @@ _s_ is set for a store and _t_ for a transposing form; `shape` gives the element
 The other values of bits 24:20 are reserved.
 
 [#norm:Ztt_enc32_mm]#A short form of a matrix multiply holds the accumulator register number in bits 9:7, `lg` in bits 11:10, and the sources in `ms1` and `ms2`.
-It is the insn:mmacc[] or insn:mmaccn[] with the datatypes that `tc` selects (<<ztt-enc32-mm-table>>), both sources in groups of _G_ = 2^`lg`^ registers, `sat` = 0, and `rm` = DYN for a floating-point destination, and it raises the exceptions of that instruction.#
-[#norm:Ztt_enc32_mm_n]#A short form of insn:mmaccn[] takes only the codes 1000 to 1011.#
+It is the insn:mmacc[] or insn:mmaccn[] with the datatypes that `tc` selects (<<ztt-enc32-mm-table>>), both sources in groups of _G_ = 2^`lg`^ registers (including single-register FP32 and TF32 insn:mmacc[] at `lg` = 00 on ext:zttb[]), `sat` = 0, and `rm` = DYN for a floating-point destination, and it raises the exceptions of that instruction.#
+[#norm:Ztt_enc32_mm_n]#A short form of insn:mmaccn[] takes only the codes 1000 to 1011, with `lg` = 00 for 1000–1001 and `lg` = 01 for 1010–1011.#
 
 [[ztt-enc32-mm-table]]
 .Datatypes of the short forms of the matrix multiplies.
@@ -118,7 +106,7 @@ NOTE: The 32-bit encodings serve the instructions that name no datatype and the 
 ==== 64-Bit Instructions
 
 [#norm:Ztt_enc64]#Typed instructions and the loads and stores of operand matrices use the 64-bit instruction encoding of the long-instruction extension (Zl), shown in <<ztt-enc64-fig>>.#
-The first word is laid out as an R-type instruction, with the destination and source register numbers at their standard positions; the second word carries the operand specifiers of a typed instruction.
+The first word is laid out as an R-type instruction, with the destination and source register numbers at their standard positions; the second word carries the operand specifiers and the 2-bit register-group field `lg` in bits 59:58.
 
 [[ztt-enc64-fig]]
 .64-bit typed instruction format.
@@ -140,7 +128,8 @@ The first word is laid out as an R-type instruction, with the destination and so
     { bits: 1, name: 'sat' },
     { bits: 5, name: 't1' },
     { bits: 5, name: 't2' },
-    { bits: 6, name: 'f6' }
+    { bits: 2, name: 'lg' },
+    { bits: 4, name: 'f4' }
 ], config:{lanes: 2, hspace: 1024}}
 ....
 // OPEN: zlop and zlmaj are the 64-bit major opcode, to be granted by Zl; Zl has not yet
@@ -148,24 +137,25 @@ The first word is laid out as an R-type instruction, with the destination and so
 
 The fields `zlop` and `zlmaj` stand for the 64-bit major opcode, which Zl has not yet allocated (<<ztt-open>>).
 
-[%autowidth,float="center",align="center",cols="<,<,<",options="header"]
+[float="center",align="center",cols="<12,<18,<70",options="header"]
 |===
 |Bits |Field |Contents
 |11:7 |`md` |Destination register
 |14:12 |`fmt` |Format: 001 matrix multiply, 010 conversion, 011 memory, 100 elementwise
 |19:15 |`ms1`/`rs1` |First source register
-|24:20 |`ms2`/`rs2` |Second source register
+|24:20 |`ms2`/`rs2` |Second source register (or `sd` in `fmt` = 010)
 |31:25 |`op` |Operation within the format
 |38:37 |`f2` |Format-specific
 |47:39 |`td`, `rm`, `sat` |Destination specifier (<<ztt-specifiers>>)
 |52:48 |`t1` |Source specifier of the first source
-|57:53 |`t2` |Source specifier of the second source
-|63:58 |`f6` |Format-specific
+|57:53 |`t2` |Source specifier of the second source (or `s1` in `fmt` = 010)
+|59:58 |`lg` |Explicit register-group size log~2~ _G_~max~ (<<ztt-enc-columns>>): 00=1, 01=2, 10=4, 11 reserved
+|63:60 |`f4` |Format-specific
 |===
 
 [#norm:Ztt_enc64_rsv]#A field that an instruction does not use is reserved and must be zero; an instruction in which it is not raises an illegal-instruction exception.#
 
-[#norm:Ztt_enc64_mm]#The matrix-multiply format, `fmt` = 001, holds the column field `kc` (<<ztt-enc-columns>>) in bits 60:58; bits 38:37 and 63:61 are reserved, except in insn:mmaccs[] (<<ztt-ops-mmaccs>>).#
+[#norm:Ztt_enc64_mm]#The matrix-multiply format, `fmt` = 001, holds `lg` (<<ztt-enc-columns>>) in bits 59:58; bits 38:37 and 63:60 are reserved, except in insn:mmaccs[] (<<ztt-ops-mmaccs>>), which places `r1` in bits 38:37, `r2` in bits 62:61, and `ss` in bit 63, leaving bit 60 reserved.#
 
 [[ztt-enc64-mm-fig]]
 .Matrix-multiply format.
@@ -187,14 +177,14 @@ The fields `zlop` and `zlmaj` stand for the 64-bit major opcode, which Zl has no
     { bits: 1, name: 'sat' },
     { bits: 5, name: 't1' },
     { bits: 5, name: 't2' },
-    { bits: 3, name: 'kc' },
-    { bits: 3, name: '000' }
+    { bits: 2, name: 'lg' },
+    { bits: 4, name: '0000' }
 ], config:{lanes: 2, hspace: 1024}}
 ....
 
-[#norm:Ztt_enc64_cvt]#The conversion format, `fmt` = 010, holds `kc` in bits 60:58, the index `sd` of the destination in bits 63:61, and the index `s1` of the source in bits 55:53; bits 24:20, 38:37, and 57:56 are reserved.#
-An index selects a slot of a matrix register (<<ztt-slots>>) or a part of an accumulator register (<<ztt-ops-mcvt>>).
-`op` selects the register classes of the destination and the source.
+[#norm:Ztt_enc64_cvt]#The conversion format, `fmt` = 010, encodes matrix-to-matrix conversions (insn:mcvt[], `op` = 0000000; other `op` values are reserved).
+It holds `lg` in bits 59:58, the 5-bit destination slot index `sd` in bits 24:20, and the 5-bit source slot index `s1` in bits 57:53; bits 38:37 and 63:60 are reserved.#
+Each 5-bit index (`0` to `31`) selects a slot of a narrower matrix-register operand (<<ztt-slots>>, <<ztt-ops-mcvt>>), covering up to 32 slots (e.g., 2-bit to 64-bit conversion at `lg` = 00); a non-slot operand must have its index set to 0.
 
 [[ztt-enc64-cvt-fig]]
 .Conversion format.
@@ -206,7 +196,7 @@ An index selects a slot of a matrix register (<<ztt-slots>>) or a part of an acc
     { bits: 5, name: 'md' },
     { bits: 3, name: '010', attr: ['CVT'] },
     { bits: 5, name: 'ms1' },
-    { bits: 5, name: '00000' },
+    { bits: 5, name: 'sd' },
     { bits: 7, name: 'op' },
     { bits: 2, name: '11', attr: ['Zl'] },
     { bits: 3, name: 'zlmaj' },
@@ -215,16 +205,15 @@ An index selects a slot of a matrix register (<<ztt-slots>>) or a part of an acc
     { bits: 3, name: 'rm' },
     { bits: 1, name: 'sat' },
     { bits: 5, name: 't1' },
-    { bits: 3, name: 's1' },
-    { bits: 2, name: '00' },
-    { bits: 3, name: 'kc' },
-    { bits: 3, name: 'sd' }
+    { bits: 5, name: 's1' },
+    { bits: 2, name: 'lg' },
+    { bits: 4, name: '0000' }
 ], config:{lanes: 2, hspace: 1024}}
 ....
 
 [#norm:Ztt_enc64_mem]#The memory format, `fmt` = 011, holds the loads and stores of operand matrices, with the register transferred in `md`, the base address in `rs1`, and the leading dimension, or the descriptor of a partial-tile form (<<ztt-memory-partial>>), in `rs2`.
-Bits 43:41 hold the element-size code `es` (<<ztt-esize-table>>), and bits 40:39 hold `lg` = log~2~ _G_ for the group of a matrix-register operand; `lg` = 3 is reserved, as is a nonzero `lg` in an accumulator form.
-Bits 38:37 and 63:44 are reserved.#
+Bits 43:41 hold the element-size code `es` (<<ztt-esize-table>>), and bits 59:58 hold `lg` = log~2~ _G_ for the group of a matrix-register operand; `lg` = 11 is reserved, as is a nonzero `lg` in an accumulator form.
+Bits 40:37, 57:44, and 63:60 are reserved.#
 [#norm:Ztt_enc64_mem_op]#In `op`, bit 25 is set for a store, bit 26 for a transposing form, bit 27 for an accumulator form, and bit 28 for a partial-tile form; bits 31:29 are zero.#
 
 [[ztt-enc64-mem-fig]]
@@ -241,21 +230,24 @@ Bits 38:37 and 63:44 are reserved.#
     { bits: 7, name: 'op' },
     { bits: 2, name: '11', attr: ['Zl'] },
     { bits: 3, name: 'zlmaj' },
-    { bits: 2, name: '00' },
-    { bits: 2, name: 'lg' },
+    { bits: 4, name: '0000' },
     { bits: 3, name: 'es' },
-    { bits: 20, name: '00000000000000000000' }
+    { bits: 14, name: '00000000000000' },
+    { bits: 2, name: 'lg' },
+    { bits: 4, name: '0000' }
 ], config:{lanes: 2, hspace: 1024}}
 ....
 
 [#norm:Ztt_enc64_ew]#The elementwise format, `fmt` = 100, holds the elementwise operations, with the compares (<<ztt-ops-elementwise>>), and the bitwise operations (<<ztt-ops-bitwise>>).
-Bits 31:26 of `op` hold the operation `fn` (<<ztt-enc64-fn-table>>), and bit 25, `a`, is set where the destination and the first source are accumulator registers (<<ztt-ops-acc>>).#
-[#norm:Ztt_enc64_ew_form]#Bits 60:58 hold `form`, which selects the second source (<<ztt-enc64-form-table>>), and `t2` names its datatype, which for a scalar operand is that of the source it replaces.
-An immediate has its bits 4:0 in bits 24:20 and its bits 6:5 in bits 38:37, and bits 63:61 hold the slot index `s2` of a second source that is a slot (<<ztt-slots>>).#
+Bits 31:26 of `op` hold the operation `fn` (<<ztt-enc64-fn-table>>), and bit 25, `a`, is set where the destination and the first source are accumulator registers (<<ztt-ops-acc>>).
+Bits 59:58 hold `lg`: when `a` = 0, every matrix-register operand occupies _G_ = 2^`lg`^ registers (`lg` = 01 or 10 requires ext:zttg[]); when `a` = 1, `lg` gives the group size of a matrix-register second source (`form` = 100, 110, or 111) and must be 00 otherwise.#
+[#norm:Ztt_enc64_ew_form]#Bits 62:60 hold `form`, which selects the second source (<<ztt-enc64-form-table>>), and `t2` names its datatype, which for a scalar operand is that of the source it replaces.
+For an immediate (`form` = 010), bits 4:0 are in bits 24:20 and bits 6:5 are in bits 38:37.
+For a second source that is a slot (`a` = 1, `form` = 100, and _w_~2~ < 16), the 3-bit slot index `s2` is formed by `{bit 63, bits 38:37}` (<<ztt-slots>>).#
 [#norm:Ztt_enc64_ew_rsv]#A value of `fn` or `form` that is not listed is reserved, as is a `form` that the operation does not take.
-Bits 38:37 are reserved without an immediate, and bits 63:61 where the second source is not a slot.#
+Bit 63 is reserved where the second source is not a slot, and bits 38:37 are reserved where there is neither an immediate nor a slot.#
 // OPEN: the elementwise format is a proposal.  To confirm: t2 for a scalar operand, which
-// repeats a datatype that the operation implies; the split of the immediate; mod as a
+// repeats a datatype that the operation implies; the split of the immediate and s2; mod as a
 // value of fn; and the format of the reductions, which this format does not hold.
 
 The elementwise format is provisional, and the reductions have no encoding yet (<<ztt-open>>).
@@ -275,28 +267,29 @@ The elementwise format is provisional, and the reductions have no encoding yet (
     { bits: 6, name: 'fn' },
     { bits: 2, name: '11', attr: ['Zl'] },
     { bits: 3, name: 'zlmaj' },
-    { bits: 2, name: 'imm[6:5]' },
+    { bits: 2, name: 'f2', attr: ['imm[6:5]', 's2[1:0]'] },
     { bits: 5, name: 'td' },
     { bits: 3, name: 'rm' },
     { bits: 1, name: 'sat' },
     { bits: 5, name: 't1' },
     { bits: 5, name: 't2' },
+    { bits: 2, name: 'lg' },
     { bits: 3, name: 'form' },
-    { bits: 3, name: 's2' }
+    { bits: 1, name: 's2', attr: ['[2]'] }
 ], config:{lanes: 2, hspace: 1024}}
 ....
 
 [[ztt-enc64-form-table]]
 .Second source of an elementwise instruction.
-[%autowidth,float="center",align="center",cols="^,<",options="header"]
+[float="center",align="center",cols="^12,<88",options="header"]
 |===
 |`form` |Second source
-|000 |A register of the class of the destination, or none
+|000 |A register or group of the class of the destination, or none
 |001 |X register `rs2`, as a scalar operand
 |010 |Immediate, as a scalar operand
-|100 |Matrix-register operand that holds a tile, with `a` set (<<ztt-ops-acc>>)
-|110 |Row broadcast of a matrix-register operand, with `a` set
-|111 |Column broadcast of a matrix-register operand, with `a` set
+|100 |Matrix-register operand of _N_ columns (`lg` = 00 for _w_~2~ {le} 16, `lg` = 01 for _w_~2~ = 32), with `a` set (<<ztt-ops-acc>>)
+|110 |Row broadcast of a matrix-register operand of _N_ columns, with `a` set
+|111 |Column broadcast of a matrix-register operand of _N_ columns, with `a` set
 |011, 101 |_Reserved_
 |===
 

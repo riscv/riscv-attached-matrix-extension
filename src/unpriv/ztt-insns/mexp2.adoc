@@ -6,7 +6,9 @@ Synopsis::
 Elementwise 2^_x_^
 
 Mnemonic::
-insn:mexp2[_md_._td_, _ms1_._t1_[, sat\]]
+insn:mexp2[_md_``x``__G__._td_, _ms1_``x``__G__._t1_[, sat\]]
++
+``x``__G__ is omitted for _G_ = 1 (`lg` = 00).
 
 Encoding::
 [wavedrom, , svg]
@@ -28,8 +30,9 @@ Encoding::
     { bits: 1, name: 'sat' },
     { bits: 5, name: 't1' },
     { bits: 5, name: '00000' },
+    { bits: 2, name: 'lg' },
     { bits: 3, name: '000' },
-    { bits: 3, name: '000' }
+    { bits: 1, name: '0' }
 ], config:{lanes: 2, hspace: 1024}}
 ....
 
@@ -42,13 +45,13 @@ Arguments::
 |Direction
 |Definition
 
-| _ms1_ | input | A matrix register
-| _md_ | output | A matrix register
+| _ms1_ | input | A group of _G_ = 2^`lg`^ matrix registers
+| _md_ | output | A group of _G_ = 2^`lg`^ matrix registers
 |===
 
 Description::
-[#norm:mexp2_op]#insn:mexp2[] writes 2^__x__^ to each element of matrix register _md_, for the corresponding element _x_ of matrix register _ms1_.
-Both are _N_ {times} RLEN/__w__ matrices of one datatype, which is FP16, BF16, or FP32.#
+[#norm:mexp2_op]#insn:mexp2[] writes 2^__x__^ to each element of _md_, for the corresponding element _x_ of _ms1_.
+Both are _N_ {times} (_G_{nbsp}{times}{nbsp}RLEN/__w__) matrices with _G_ = 2^`lg`^ (`lg` = 01 or 10 requires ext:zttg[]), of one datatype, which is FP16, BF16, or FP32.#
 +
 [#norm:mexp2_round]#A result that is not representable is one of the two representable values adjacent to it, and a result beyond the largest finite value is +{inf}, or the largest finite value with `sat` set (<<ztt-ops-mexp2>>).#
 [#norm:mexp2_fflags]#Floating-point exception flags accrue in csr:fflags[].#
@@ -59,34 +62,37 @@ Exceptions::
 * csr:mstatus[ts] is Off, or V=1 and csr:vsstatus[ts] is Off.
 * ext:f[] is not implemented, or csr:mstatus[fs] is Off, or V=1 and csr:vsstatus[fs] is Off.
 * _td_ is not FP16, BF16, or FP32, or _t1_ is not _td_.
+* `lg` is 11 (reserved), or `lg` {ne} 00 and ext:zttg[] is not implemented.
+* _md_ or _ms1_ is not aligned to _G_ = 2^`lg`^.
 * `a` is set, or `rm`, `t2`, or `form` is not 0.
-* A reserved field, bits 24:20, 38:37, or 63:61, is not 0.
+* A reserved field, bits 24:20, 38:37, or 63, is not 0.
 
 Operation::
 [source,sail]
 --
-mapping clause encdec64 = MEXP2(md, ms1, td, sat, t1)
-  <-> 0b000 @ 0b000 @ 0b00000 @ t1 @ sat @ 0b000 @ td @ 0b00 @ ZTT_ZLMAJ @ 0b11
+mapping clause encdec64 = MEXP2(md, ms1, td, sat, t1, lg)
+  <-> 0b0 @ 0b000 @ lg @ 0b00000 @ t1 @ sat @ 0b000 @ td @ 0b00 @ ZTT_ZLMAJ @ 0b11
     @ 0b010000 @ 0b0 @ 0b00000 @ ms1 @ 0b100 @ md @ ZTT_ZLOP @ 0b11111
 
-function clause execute MEXP2(md, ms1, td, sat, t1) = {
+function clause execute MEXP2(md, ms1, td, sat, t1, lg) = {
   if not(ztt_enabled()) then return Illegal_Instruction();
   /* A floating-point datatype needs F and FS. */
   if not(ztt_fp_enabled(td)) then return Illegal_Instruction();
   /* FP16, BF16, or FP32. */
   if not(td == 0b11000 | td == 0b11001 | td == 0b11100) | t1 != td
   then return Illegal_Instruction();
+  if lg == 0b11 then return Illegal_Instruction();
+  let G = 2 ^ unsigned(lg);
+  if G > 1 & not(currentlyEnabled(Ext_Zttg)) then return Illegal_Instruction();
+  if unsigned(md) % G != 0 | unsigned(ms1) % G != 0 then return Illegal_Instruction();
   let N = ztt_N();
   let w = ztt_type_width(td);
-  let C = ztt_RLEN() / w;
+  let C = G * (ztt_RLEN() / w);
   var flags : bits(5) = zeros();
   foreach (r from 0 to (N - 1)) {
     foreach (c from 0 to (C - 1)) {
-      /* 2^x if it is representable, and otherwise an implementation-defined choice
-         of the two adjacent values, which depends only on x and td; sat selects
-         the largest finite value over +inf. */
-      let (e, f) = ztt_exp2(td, ztt_read_m_bits(ms1, w, r, c), sat);
-      ztt_write_m_bits(md, w, r, c, e);
+      let (e, f) = ztt_exp2(td, ztt_read_m_group_bits(ms1, G, w, r, c), sat);
+      ztt_write_m_group_bits(md, G, w, r, c, e);
       flags = flags | f;
     }
   };
@@ -103,7 +109,11 @@ Included in::
 |Minimum version
 |Lifecycle state
 
-|ext:zttb[] (<<ext:zttb>>)
+|ext:zttb[] (<<ext:zttb>>), for `lg` = 00
+|0.1
+|Draft
+
+|ext:zttg[] (<<ext:zttg>>), for register groups (`lg` = 01 or 10)
 |0.1
 |Draft
 |===

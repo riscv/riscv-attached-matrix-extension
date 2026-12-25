@@ -29,8 +29,8 @@ Encoding::
     { bits: 1, name: 'sat' },
     { bits: 5, name: 't1' },
     { bits: 5, name: 't2' },
-    { bits: 3, name: 'kc' },
-    { bits: 3, name: '000' }
+    { bits: 2, name: 'lg' },
+    { bits: 4, name: '0000' }
 ], config:{lanes: 2, hspace: 1024}}
 ....
 
@@ -47,33 +47,19 @@ Arguments::
 
 | _ms1_ | input | A, a group of _G1_ matrix registers of datatype _t1_
 | _ms2_ | input | B, a group of _G2_ matrix registers of datatype _t2_, multiplied as B^T^
-| _md_ | input and output | C, an accumulator register or pair of datatype _td_
+| _md_ | input and output | C, a single accumulator register of datatype _td_
 |===
 
-Column Field::
-[#norm:mmacc_kc]#`kc` gives _K_ = 2^`kc`^{nbsp}{times}{nbsp}RLEN/16, the number of columns of both sources.
-Source _i_, of element width _w~i~_, occupies _Gi_ = 2^`kc`^{nbsp}{times}{nbsp}__w~i~__/16 registers.#
+Group Field::
+[#norm:mmacc_lg]#The explicit 2-bit field `lg` (bits 59:58) gives _G_~max~ = 2^`lg`^ in {1, 2, 4} (`lg` = 11 is reserved for a future _G_ = 8 extension), the number of consecutive matrix registers occupied by the widest source operand (width _w_~max~ = max(_w_~1~, _w_~2~)).
+Both sources hold _K_ = 2^`lg`^{nbsp}{times}{nbsp}RLEN/_w_~max~ columns, and source _i_ occupies _Gi_ = 2^`lg`^{nbsp}{times}{nbsp}__w~i~__/_w_~max~ registers.#
 +
-* For sources of one element width, _G1_ = _G2_.
-* In a mixed-width multiply, the narrower source occupies the smaller group: _G1_/_G2_ = _w~1~_/_w~2~_.
-* Sources wider than 16 bits hold exactly RLEN/16 columns, so `kc` is 0 for TF32 and FP32, and _G_ = _w_/16.
-* insn:mmacc[] takes no slot index, so each _Gi_ is 1, 2, or 4.
+* For equal-width sources (_w_~1~ = _w_~2~), _G1_ = _G2_ = 2^`lg`^ for every element width from 2 to 64 bits.
+* With `lg` = 00, _G1_ = _G2_ = 1 and _K_ = RLEN/_w_, supporting every datatype width—including 32-bit (TF32, FP32) and 64-bit (FP64)—on single registers in ext:zttb[].
+* With `lg` = 01 (_G_~max~ = 2) or `lg` = 10 (_G_~max~ = 4), ext:zttg[] is required.
+* insn:mmacc[] takes no slot index in the base format, so each _Gi_ must be 1, 2, or 4.
 +
-.Values of `kc` and the resulting group sizes.
-[%autowidth,float="center",align="center",cols=">,>,^,^,^,^,^",options="header"]
-|===
-|`kc` |_K_, with RLEN = 16__N__ |2-bit |4-bit |8-bit |16-bit |32-bit
-|0 |_N_ |– |– |– |1 |2
-|1 |2__N__ |– |– |1 |2 |–
-|2 |4__N__ |– |1 |2 |4 |–
-|3 |8__N__ |1 |2 |4 |– |–
-|4 |16__N__ |2 |4 |– |– |–
-|5 |32__N__ |4 |– |– |– |–
-|===
-+
-A 64-bit source (<<ztt-ext-acc64>>) occupies four registers with `kc` = 0.
-Group sizes of 2 and 4 require ext:zttg[] (<<ext:zttg>>).
-In assembly, `kc` follows from the group suffixes of the sources, which must give both the same number of columns.
+In assembly, `lg` follows directly from the group suffix of the widest source operand, and both sources must hold the same number of columns.
 
 Description::
 [#norm:mmacc_op]#insn:mmacc[] computes C {leftarrow} C + A {times} B^T^, as specified in <<ztt-ops-mmacc>>.#
@@ -87,42 +73,42 @@ Exceptions::
 +
 * csr:mstatus[ts] is Off, or V=1 and csr:vsstatus[ts] is Off.
 * _td_ is a floating-point datatype, and ext:f[] is not implemented, or csr:mstatus[fs] is Off, or V=1 and csr:vsstatus[fs] is Off.
+* _td_, _t1_, or _t2_ is FP64 and ext:d[] is not implemented.
 * The combination of _t1_, _t2_, and _td_ is not supported (<<ztt-mmacc-table>>, <<ztt-acc64-table>>), or names a reserved type code.
-* `kc` is greater than 5, or a source's _G_ is not 1, 2, or 4, is not valid for its element width (<<ztt-g-table>>), or names a group that is not aligned (<<ztt-groups>>).
-* A source's _G_ is 2 or 4 and ext:zttg[] is not implemented.
-* _md_ is not less than _R_, or _td_ is a 64-bit datatype and _md_ is odd.
+* `lg` is 11 (reserved), or `lg` {ne} 00 and ext:zttg[] is not implemented.
+* A source's _Gi_ is not 1, 2, or 4, or names a group that is not aligned (<<ztt-groups>>).
+* _md_ is not less than _R_.
 * _td_ is an integer datatype and `rm` or `sat` is not 0.
 * _td_ is a floating-point datatype and `rm` is reserved, or `rm` is DYN and csr:frm[] holds a reserved value.
-* A reserved field, bits 38:37 or 63:61, is not 0.
+* A reserved field, bits 38:37 or 63:60, is not 0.
 
 Operation::
 [source,sail]
 --
-mapping clause encdec64 = MMACC(md, ms1, ms2, td, rm, sat, t1, t2, kc)
-  <-> 0b000 @ kc @ t2 @ t1 @ sat @ rm @ td @ 0b00 @ ZTT_ZLMAJ @ 0b11
+mapping clause encdec64 = MMACC(md, ms1, ms2, td, rm, sat, t1, t2, lg)
+  <-> 0b0000 @ lg @ t2 @ t1 @ sat @ rm @ td @ 0b00 @ ZTT_ZLMAJ @ 0b11
     @ 0b0000000 @ ms2 @ ms1 @ 0b001 @ md @ ZTT_ZLOP @ 0b11111
 
-function clause execute MMACC(md, ms1, ms2, td, rm, sat, t1, t2, kc) = {
+function clause execute MMACC(md, ms1, ms2, td, rm, sat, t1, t2, lg) = {
   /* Every check depends only on the encoding, R and frm. */
   if not(ztt_enabled()) then return Illegal_Instruction();
-  /* A floating-point datatype needs F and FS. */
+  /* A floating-point datatype needs F, D for FP64, and FS. */
   if not(ztt_fp_enabled(td)) then return Illegal_Instruction();
   if not(ztt_mmacc_supported(t1, t2, td)) then return Illegal_Instruction();
-  if unsigned(kc) > 5 then return Illegal_Instruction();
-  /* G = 2^kc * w / 16; G < 1 would be a slot, which mmacc does not take. */
-  let s1 = 2 ^ unsigned(kc) * ztt_type_width(t1);
-  let s2 = 2 ^ unsigned(kc) * ztt_type_width(t2);
-  if s1 < 16 | s1 > 64 | s2 < 16 | s2 > 64 then return Illegal_Instruction();
-  /* A source wider than 16 bits holds RLEN/16 columns. */
-  if kc != 0b000 & (ztt_type_width(t1) > 16 | ztt_type_width(t2) > 16)
-  then return Illegal_Instruction();
-  let G1 = s1 / 16;
-  let G2 = s2 / 16;
-  if (G1 > 1 | G2 > 1) & not(currentlyEnabled(Ext_Zttg)) then return Illegal_Instruction();
+  if lg == 0b11 then return Illegal_Instruction();
+  let Gmax = 2 ^ unsigned(lg);
+  if Gmax > 1 & not(currentlyEnabled(Ext_Zttg)) then return Illegal_Instruction();
+  let w1 = ztt_type_width(t1);
+  let w2 = ztt_type_width(t2);
+  let wmax = if w1 >= w2 then w1 else w2;
+  /* G_i = Gmax * w_i / wmax; base mmacc takes no slot index, so G_i >= 1. */
+  if (Gmax * w1) < wmax | (Gmax * w2) < wmax then return Illegal_Instruction();
+  let G1 = (Gmax * w1) / wmax;
+  let G2 = (Gmax * w2) / wmax;
   if not(ztt_group_valid(ms1, G1, t1) & ztt_group_valid(ms2, G2, t2))
   then return Illegal_Instruction();
   let N = ztt_N();
-  let K = 2 ^ unsigned(kc) * (ztt_RLEN() / 16);
+  let K = Gmax * (ztt_RLEN() / wmax);
   if not(ztt_acc_valid(md, td)) then return Illegal_Instruction();
 
   if ztt_is_int(td) then {
@@ -168,11 +154,11 @@ Included in::
 |Minimum version
 |Lifecycle state
 
-|ext:zttb[] (<<ext:zttb>>)
+|ext:zttb[] (<<ext:zttb>>), for `lg` = 00 (single registers of any width 2 to 64 bits)
 |0.1
 |Draft
 
-|ext:zttg[] (<<ext:zttg>>), for sources of register groups
+|ext:zttg[] (<<ext:zttg>>), for `lg` = 01 or 10 (register groups of 2 or 4)
 |0.1
 |Draft
 

@@ -1,0 +1,125 @@
+<<<
+[#insns-mmv-a-m,reftext="Move Matrix Register to Accumulator"]
+==== insn:mmv.a.m[]
+
+Synopsis::
+Move elements from a matrix-register operand to an accumulator register by element width
+
+Mnemonic::
+insn:mmv.a.m[].__es__{nbsp}__accd__[_t_], _ms1_``x``__G__ +
+insn:mmv.a.m[].__es__{nbsp}__accd__, _ms1_``x``__G__[_s_]
++
+_es_ is `e16`, `e32`, or `e64`, as in `mmv.a.m.e32`.
+``x``__G__ is omitted for _G_ = 1 (`lg` = 00).
+When _C_~m~ = _G_{nbsp}{times}{nbsp}RLEN/_w_ {le} _N_, the 5-bit index `idx` selects accumulator part _t_ (omitted when 0); when _C_~m~ > _N_, `idx` selects matrix slot _s_.
+
+Encoding::
+[wavedrom, , svg]
+....
+{reg:[
+    { bits: 7, name: '1110111', attr: ['OP-VE'] },
+    { bits: 3, name: 'acc' },
+    { bits: 2, name: 'lg' },
+    { bits: 3, name: '100' },
+    { bits: 5, name: 'm' },
+    { bits: 5, name: 'idx' },
+    { bits: 2, name: 'ew' },
+    { bits: 5, name: '11001', attr: ['MMV.A.M'] }
+], config:{lanes: 1, hspace: 1024}}
+....
+
+Arguments::
+
+[%autowidth]
+[%header,cols="4,2,2"]
+|===
+|Field
+|Direction
+|Definition
+
+| _m_ | input | Source matrix-register operand of _G_ = 2^`lg`^ registers
+| _idx_ | input | 5-bit part index _t_ of _acc_ (when _C_~m~ {le} _N_) or slot index _s_ of _m_ (when _C_~m~ > _N_)
+| _acc_ | output | Destination accumulator register (`acc0` to ``acc``__R__``−1``)
+|===
+
+Description::
+[#norm:mmv_a_m_op]#insn:mmv.a.m[] moves _N_ {times} _C_ elements of width _w_ = 8{nbsp}{times}{nbsp}2^`ew`^ bits (_w_ in {16, 32, 64}) from matrix-register operand _m_ (_G_ = 2^`lg`^ registers, column capacity _C_~m~ = _G_{nbsp}{times}{nbsp}RLEN/_w_) into accumulator register _acc_, where _C_ = min(_N_, _C_~m~).
+Each _w_-bit source element is written to the low _w_ bits of the destination accumulator element (32 bits wide by default, or 64 bits wide when a 64-bit accumulation extension is implemented), and the upper bits of the accumulator element are written as zero.
+No datatype conversion is performed, and neither csr:frm[] nor csr:fflags[] is accessed.#
++
+[#norm:mmv_a_m_part]#If _C_~m~ {le} _N_, all _C_~m~ columns of _m_ are written to part `idx` of _acc_ (columns `idx`{nbsp}{times}{nbsp}__C__~m~ to (`idx` + 1){nbsp}{times}{nbsp}__C__~m~ − 1), leaving the other columns of _acc_ unchanged.
+If _C_~m~ > _N_, slot `idx` of _m_ (columns `idx`{nbsp}{times}{nbsp}__N__ to (`idx` + 1){nbsp}{times}{nbsp}__N__ − 1) is written to all _N_ columns of _acc_.
+The behavior is UNSPECIFIED if `idx` {ge} _N_/_C_~m~ (when _C_~m~ {le} _N_) or `idx` {ge} _C_~m~/_N_ (when _C_~m~ > _N_).#
+
+Exceptions::
+[#norm:mmv_a_m_illegal]#_Illegal Instruction_ is raised if any of the following conditions holds:#
++
+* csr:mstatus[ts] is Off, or V=1 and csr:vsstatus[ts] is Off.
+* `ew` is 00 (reserved).
+* `ew` is 11 (`e64`) and no 64-bit accumulation extension (<<ztt-ext-acc64>>) is implemented.
+* `lg` is 11 (reserved), or `lg` {ne} 00 and ext:zttg[] is not implemented.
+* _m_ is not a multiple of _G_ = 2^`lg`^.
+* _acc_ is not less than _R_.
+
+Operation::
+[source,sail]
+--
+mapping clause encdec = MMV_A_M(acc, lg, m, idx, ew)
+  <-> 0b11001 @ ew @ idx @ m @ 0b100 @ lg @ acc @ 0b1110111
+
+function clause execute MMV_A_M(acc, lg, m, idx, ew) = {
+  if not(ztt_enabled()) then return Illegal_Instruction();
+  if ew == 0b00 then return Illegal_Instruction();
+  if ew == 0b11 & not(ztt_has_acc64()) then return Illegal_Instruction();
+  if lg == 0b11 then return Illegal_Instruction();
+  let G = 2 ^ unsigned(lg);
+  if G > 1 & not(currentlyEnabled(Ext_Zttg)) then return Illegal_Instruction();
+  if unsigned(m) % G != 0 then return Illegal_Instruction();
+  if unsigned(acc) >= ztt_R() then return Illegal_Instruction();
+  let w = 8 * 2 ^ unsigned(ew);       /* 16, 32, or 64 */
+  let N = ztt_N();
+  let Cm = G * ztt_RLEN() / w;
+  let k = unsigned(idx);
+  if Cm <= N then {
+    /* Part mode: write all Cm columns of m into part k of acc (behavior UNSPECIFIED if k >= N / Cm). */
+    let c0 = k * Cm;
+    foreach (r from 0 to (N - 1)) {
+      foreach (c from 0 to (Cm - 1)) {
+        let v = ztt_read_m_group_bits(m, G, w, r, c);
+        ztt_write_acc_bits_zext(acc, r, c0 + c, w, v);   /* low w bits, upper bits zeroed */
+      }
+    }
+  } else {
+    /* Slot mode: write slot k (N columns) of m into all N columns of acc (UNSPECIFIED if k >= Cm / N). */
+    let c0 = k * N;
+    foreach (r from 0 to (N - 1)) {
+      foreach (c from 0 to (N - 1)) {
+        let v = ztt_read_m_group_bits(m, G, w, r, c0 + c);
+        ztt_write_acc_bits_zext(acc, r, c, w, v);
+      }
+    }
+  };
+  ztt_set_dirty();
+  RETIRE_SUCCESS
+}
+--
+
+Included in::
+[%header,cols="4,2,2"]
+|===
+|Extension
+|Minimum version
+|Lifecycle state
+
+|ext:zttb[] (<<ext:zttb>>), for `lg` = 00
+|0.1
+|Draft
+
+|ext:zttg[] (<<ext:zttg>>), for `lg` = 01 or 10 (register groups)
+|0.1
+|Draft
+
+|Zttfp64mm, Zttfp32fp64mm, Ztti16i64mm (<<ztt-ext-acc64>>), for `e64`
+|0.1
+|Draft
+|===

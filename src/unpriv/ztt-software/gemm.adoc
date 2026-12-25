@@ -48,18 +48,22 @@ It uses register groups for the bias, which require ext:zttg[], and operations o
         mmax        acc1.fp32, acc1.fp32, x0
         mmax        acc2.fp32, acc2.fp32, x0
         mmax        acc3.fp32, acc3.fp32, x0
-        mcvt        acc0.bf16, acc0.fp32        # in place, rounding mode DYN
-        mcvt        acc1.bf16, acc1.fp32
-        mcvt        acc2.bf16, acc2.fp32
-        mcvt        acc3.bf16, acc3.fp32
-        msa.st.e16  acc0, (a4), a5      # C[i][j]
+        mmv.m.a.e32 m0x2, acc0          # move FP32 accumulator to m0x2
+        mcvt        m2.bf16, m0x2.fp32  # convert to BF16, rounding mode DYN
+        mss.st.e16  m2, (a4), a5        # C[i][j]
         add         t5, a4, t1
-        msa.st.e16  acc1, (t5), a5      # C[i][j+N]
+        mmv.m.a.e32 m0x2, acc1
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (t5), a5        # C[i][j+N]
         mul         t6, t1, a5
         add         a4, a4, t6
-        msa.st.e16  acc2, (a4), a5      # C[i+N][j]
+        mmv.m.a.e32 m0x2, acc2
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (a4), a5        # C[i+N][j]
         add         t5, a4, t1
-        msa.st.e16  acc3, (t5), a5      # C[i+N][j+N]
+        mmv.m.a.e32 m0x2, acc3
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (t5), a5        # C[i+N][j+N]
 ----
 
 NOTE: Blocks at the edges of C, and a _K_ that is not a multiple of _N_, use the partial-tile forms of the loads and stores, whose zero fill makes the extra columns contribute nothing.

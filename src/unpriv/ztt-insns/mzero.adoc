@@ -34,8 +34,7 @@ Arguments::
 |===
 
 Description::
-[#norm:mzero_op]#insn:mzero[] writes zero to every element of accumulator register _md_.#
-An accumulator pair is cleared by one insn:mzero[] for each of its registers.
+[#norm:mzero_op]#insn:mzero[] writes zero to every element of accumulator register _md_ (32-bit elements by default, or 64-bit elements when a 64-bit accumulation extension is implemented).#
 
 Exceptions::
 [#norm:mzero_illegal]#_Illegal Instruction_ is raised if any of the following conditions holds:#
@@ -56,7 +55,7 @@ function clause execute MZERO(md) = {
   let N = ztt_N();
   foreach (i from 0 to (N - 1)) {
     foreach (j from 0 to (N - 1)) {
-      ztt_write_acc(md, 0b01000, i, j, zeros(32));   /* a 32-bit element */
+      ztt_zero_acc_element(md, i, j);   /* 32-bit by default, or 64-bit with acc64 */
     }
   };
   ztt_set_dirty();

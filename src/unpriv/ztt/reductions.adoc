@@ -1,20 +1,20 @@
 [[ztt-ops-reduce]]
 ==== Reductions
 
-The reductions find the largest or smallest element of each row or column of a tile, as the running maxima of softmax require.
+The reductions find the largest or smallest element of each row or column of a matrix operand, as the running maxima of softmax require.
 Sums are computed by matrix multiplies, as described below.
 
-[#norm:Ztt_red]#insn:mredmax[] and insn:mredmin[] reduce each row or each column of a source of _T_ columns to its largest or smallest element, combine it with one element of the destination, and write the result to every element of that row or column of the destination.
+[#norm:Ztt_red]#insn:mredmax[] and insn:mredmin[] reduce each row or each column of a source operand to its largest or smallest element, combine it with one element of the destination, and write the result to every element of that row or column of the destination.
 In the row form, written `.row`, element (_i_, _j_) of the destination becomes the larger or smaller of element (_i_, 0) and the reduction of row _i_ of the source; in the column form, written `.col`, of element (0, _j_) and the reduction of column _j_.#
-[#norm:Ztt_red_operands]#The source is an accumulator register or a matrix-register operand that holds a tile (<<ztt-operands>>).
-The destination is a matrix-register operand that holds a tile, or an accumulator register if the source is one, and both have one datatype.
+[#norm:Ztt_red_operands]#When both source and destination are matrix-register operands, both occupy _G_ = 2^`lg`^ registers of one datatype (`lg` = 00 in ext:zttb[], `lg` = 01 or 10 with ext:zttg[]).
+When the source is an accumulator register (requiring ext:zttc[], where RLEN = 16__N__), the destination is an accumulator register or an _N_ {times} _N_ matrix-register operand (`lg` = 01 for 32-bit, requiring ext:zttg[]), and both have one datatype.
 The source is read in full before the destination is written.#
 [#norm:Ztt_red_fp]#For floating-point datatypes, the reductions are the maximumNumber and minimumNumber operations of IEEE 754-2019, as for insn:mmax[] and insn:mmin[], and raise NV for a signaling NaN.
 An `rm` other than 0 and `sat` are reserved for them.#
 [#norm:Ztt_red_types]#The reductions support the datatypes of insn:mmax[] and insn:mmin[] (<<ztt-ops-arith>>), and with an accumulator operand those of <<ztt-ops-acc>>.#
 
 NOTE: The result is replicated along the reduced dimension, so it is an operand of elementwise operations, which take no broadcasts, and every instruction writes its whole destination.
-The destination accumulates, so a running maximum over tiles needs no insn:mmax[], and an accumulator is reduced without a conversion to a matrix register; with the source as the destination, the result is the reduction alone.
+The destination accumulates, so a running maximum over tiles needs no insn:mmax[], and an accumulator is reduced without a move to a matrix register; with the source as the destination, the result is the reduction alone.
 Only column 0 or row 0 of the destination is read, the vector that a running maximum repeats.
 Otherwise, the reduction alone, as in the compositions of <<ztt-sw-reductions>>, needs a destination filled first with −{inf} for insn:mredmax[] and +{inf} for insn:mredmin[], or with the smallest and the largest value of an integer datatype.
 
@@ -27,7 +27,7 @@ The sums are computed as specified in <<ztt-ops-mmacc>>, exactly for integer dat
 ----
 mmacc       acc1.int32, m0x2.int8, m8x2.int8   # m8x2 holds ones: row sums of A
 mmacc       acc2.int32, m8x2.int8, m4x2.int8   # m4x2 holds B^T: column sums of B
-mcvt        m10x2.fp32, acc0.fp32              # an accumulator is summed from a matrix register
+mmv.m.a.e32 m10x2, acc0                        # lg = 01 (Zttg): full accumulator at RLEN = 16N
 mmacc       acc3.fp32, m10x2.fp32, m12x2.fp32  # m12x2 holds ones
 mredmax.row m14x2.fp32, acc0.fp32              # running row maxima of attention scores
 ----

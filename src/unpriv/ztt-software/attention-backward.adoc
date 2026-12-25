@@ -45,7 +45,7 @@ The vectors _m_, 1/__l__, and D load with _LD_ = 0, replicated along each row in
         mzero       acc0
         mmacc       acc0.fp32, m10x2.fp32, m14x2.fp32
         mmacc       acc0.fp32, m12x2.fp32, m14x2.fp32
-        mcvt        m10x2.fp32, acc0.fp32           # D, replicated along each row
+        mmv.m.a.e32 m10x2, acc0                     # D, replicated along each row
         mss.tst.e32 m10x2, (s6), x0     # D[i], for pass 2
         mzero       acc2
         mzero       acc3                # acc2, acc3: dQ
@@ -59,14 +59,14 @@ The vectors _m_, 1/__l__, and D load with _LD_ = 0, replicated along each row in
         mmul        acc0.fp32, acc0.fp32, s8
         mzero       acc1
         mmacc       acc1.fp32, m2x2.bf16, m16x2.bf16    # dP = dO V^T
-        mcvt        m18x2.fp32, acc0.fp32
+        mmv.m.a.e32 m18x2, acc0
         msub        m18.fp32, m18.fp32, m6.fp32
         msub        m19.fp32, m19.fp32, m7.fp32
         mexp2       m18.fp32, m18.fp32
         mexp2       m19.fp32, m19.fp32
         mmul        m18.fp32, m18.fp32, m8.fp32
         mmul        m19.fp32, m19.fp32, m9.fp32         # P
-        mcvt        m20x2.fp32, acc1.fp32
+        mmv.m.a.e32 m20x2, acc1
         msub        m20.fp32, m20.fp32, m10.fp32
         msub        m21.fp32, m21.fp32, m11.fp32
         mmul        m20.fp32, m20.fp32, m18.fp32
@@ -78,11 +78,13 @@ The vectors _m_, 1/__l__, and D load with _LD_ = 0, replicated along each row in
 
         mmul        acc2.fp32, acc2.fp32, s9
         mmul        acc3.fp32, acc3.fp32, s9
-        mcvt        acc2.bf16, acc2.fp32
-        mcvt        acc3.bf16, acc3.fp32
-        msa.st.e16  acc2, (s2), s3      # dQ[i][0]
+        mmv.m.a.e32 m0x2, acc2
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (s2), s3        # dQ[i][0]
         add         s2, s2, t1
-        msa.st.e16  acc3, (s2), s3      # dQ[i][N]
+        mmv.m.a.e32 m0x2, acc3
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (s2), s3        # dQ[i][N]
 
 # Pass 2, for a block of N keys:
 # a0: &K[j][0]   a1: ldk   a2: &V[j][0]   a3: ldv   a4: &Q[0][0]   a5: ldq
@@ -119,7 +121,7 @@ The vectors _m_, 1/__l__, and D load with _LD_ = 0, replicated along each row in
         mmul        acc4.fp32, acc4.fp32, s4
         mzero       acc5
         mmacc       acc5.fp32, m2x2.bf16, m8x2.bf16     # dP^T = V dO^T
-        mcvt        m18x2.fp32, acc4.fp32
+        mmv.m.a.e32 m18x2, acc4
         msub        m18.fp32, m18.fp32, m12.fp32
         msub        m19.fp32, m19.fp32, m13.fp32
         mexp2       m18.fp32, m18.fp32
@@ -129,7 +131,7 @@ The vectors _m_, 1/__l__, and D load with _LD_ = 0, replicated along each row in
         mcvt        m20.bf16, m18x2.fp32
         mmaccn      acc0.fp32, m20.bf16, m8.bf16        # dV += P^T dO
         mmaccn      acc1.fp32, m20.bf16, m9.bf16
-        mcvt        m22x2.fp32, acc5.fp32
+        mmv.m.a.e32 m22x2, acc5
         msub        m22.fp32, m22.fp32, m16.fp32
         msub        m23.fp32, m23.fp32, m17.fp32
         mmul        m22.fp32, m22.fp32, m18.fp32
@@ -141,16 +143,20 @@ The vectors _m_, 1/__l__, and D load with _LD_ = 0, replicated along each row in
 
         mmul        acc2.fp32, acc2.fp32, s5
         mmul        acc3.fp32, acc3.fp32, s5
-        mcvt        acc0.bf16, acc0.fp32
-        mcvt        acc1.bf16, acc1.fp32
-        mcvt        acc2.bf16, acc2.fp32
-        mcvt        acc3.bf16, acc3.fp32
-        msa.st.e16  acc0, (s8), s9      # dV[j][0]
+        mmv.m.a.e32 m0x2, acc0
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (s8), s9        # dV[j][0]
         add         s8, s8, t1
-        msa.st.e16  acc1, (s8), s9      # dV[j][N]
-        msa.st.e16  acc2, (s6), s7      # dK[j][0]
+        mmv.m.a.e32 m0x2, acc1
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (s8), s9        # dV[j][N]
+        mmv.m.a.e32 m0x2, acc2
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (s6), s7        # dK[j][0]
         add         s6, s6, t1
-        msa.st.e16  acc3, (s6), s7      # dK[j][N]
+        mmv.m.a.e32 m0x2, acc3
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (s6), s7        # dK[j][N]
 ----
 
 Per block, pass 1 takes four matrix multiplies, two loads, and 16 other matrix instructions, using 23 matrix registers and four accumulators; pass 2 takes six matrix multiplies, five loads, and 17 other matrix instructions, using 20 matrix registers and six accumulators.

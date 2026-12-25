@@ -6,13 +6,15 @@ Synopsis::
 Elementwise multiply by a power of two
 
 Mnemonic::
-insn:mmul2exp[_md_._td_, _ms1_._t1_, _ms2_._t2_[, _rm_\][, sat\][, mod\]] +
-insn:mmul2exp[_md_._td_, _ms1_._t1_, _rs2_[, _rm_\][, sat\][, mod\]] +
-insn:mmul2exp[_md_._td_, _ms1_._t1_, _imm_[, _rm_\][, sat\][, mod\]] +
+insn:mmul2exp[_md_``x``__G__._td_, _ms1_``x``__G__._t1_, _ms2_``x``__G__._t2_[, _rm_\][, sat\][, mod\]] +
+insn:mmul2exp[_md_``x``__G__._td_, _ms1_``x``__G__._t1_, _rs2_[, _rm_\][, sat\][, mod\]] +
+insn:mmul2exp[_md_``x``__G__._td_, _ms1_``x``__G__._t1_, _imm_[, _rm_\][, sat\][, mod\]] +
 insn:mmul2exp[_accd_._td_, _accs_._t1_, _rs2_[, _rm_\][, sat\][, mod\]] +
 insn:mmul2exp[_accd_._td_, _accs_._t1_, _imm_[, _rm_\][, sat\][, mod\]] +
 insn:mmul2exp.row[_accd_._td_, _accs_._t1_, _ms2_``x2``._t2_[, _rm_\][, sat\][, mod\]] +
 insn:mmul2exp.col[_accd_._td_, _accs_._t1_, _ms2_``x2``._t2_[, _rm_\][, sat\][, mod\]]
++
+``x``__G__ is omitted for _G_ = 1 (`lg` = 00).
 
 Encoding::
 [wavedrom, , svg]
@@ -29,14 +31,15 @@ Encoding::
     { bits: 5, name: '00101', attr: ['MMUL2EXP'] },
     { bits: 2, name: '11', attr: ['Zl'] },
     { bits: 3, name: 'zlmaj' },
-    { bits: 2, name: 'imm[6:5]' },
+    { bits: 2, name: 'ih', attr: ['imm[6:5]'] },
     { bits: 5, name: 'td' },
     { bits: 3, name: 'rm' },
     { bits: 1, name: 'sat' },
     { bits: 5, name: 't1' },
     { bits: 5, name: 't2' },
+    { bits: 2, name: 'lg' },
     { bits: 3, name: 'form' },
-    { bits: 3, name: '000' }
+    { bits: 1, name: '0' }
 ], config:{lanes: 2, hspace: 1024}}
 ....
 
@@ -44,11 +47,11 @@ Encoding::
 [%header,cols="^,^,<"]
 |===
 |`a` |`form` |Second source
-|0 |000 |Matrix register _ms2_
-|0, 1 |001 |X register _rs2_
-|0, 1 |010 |Immediate _imm_
-|1 |110 |Row broadcast of _ms2_
-|1 |111 |Column broadcast of _ms2_
+|0 |000 |Matrix register or group _ms2_ (_G_ = 2^`lg`^)
+|0, 1 |001 |X register _rs2_ (`lg` = 00 when `a` = 1)
+|0, 1 |010 |Immediate _imm_ (`lg` = 00 when `a` = 1)
+|1 |110 |Row broadcast of _ms2_ (`lg` = 01)
+|1 |111 |Column broadcast of _ms2_ (`lg` = 01)
 |===
 
 Arguments::
@@ -60,9 +63,9 @@ Arguments::
 |Direction
 |Definition
 
-| _ms1_ | input | First source: a matrix register, or an accumulator register with `a` set
+| _ms1_ | input | First source: a group of _G_ = 2^`lg`^ matrix registers (`a` = 0), or an accumulator register (`a` = 1)
 | _ms2_, _rs2_, _imm_ | input | Exponent, as `form` selects
-| _md_ | output | Destination, of the class of _ms1_
+| _md_ | output | Destination, of the class (and group size for `a` = 0) of _ms1_
 |===
 
 Description::
@@ -70,7 +73,7 @@ Description::
 A scalar operand supplies _e_ for every element (<<ztt-ops-elementwise>>), and a broadcast operand for every element of a column or of a row (<<ztt-ops-acc>>).#
 +
 [#norm:mmul2exp_types]#The first source and the destination have one datatype.
-On matrix registers, each an _N_ {times} RLEN/__w__ matrix, it is an integer datatype or a floating-point datatype other than E8M0 and TF32; on accumulator registers, it is INT32, UINT32, or FP32.
+On matrix registers (`a` = 0), each operand is an _N_ {times} (_G_{nbsp}{times}{nbsp}RLEN/__w__) matrix with _G_ = 2^`lg`^ (`lg` = 01 or 10 requires ext:zttg[]), of an integer datatype or a floating-point datatype other than E8M0 and TF32; on accumulator registers (`a` = 1), it is INT32, UINT32, or FP32.
 The exponent has the signed integer datatype of the same element width, which _t2_ names in every form.#
 +
 [#norm:mmul2exp_fp]#A floating-point result is rounded as selected by `rm` and saturated as selected by `sat`, and the floating-point exception flags accrue in csr:fflags[].#
@@ -90,60 +93,51 @@ Exceptions::
 * _t2_ is not the signed integer datatype of the element width of _td_.
 * `mod` is set and _td_ is a floating-point datatype.
 * `form` is not listed for `a`.
-* `a` is set, and ext:zttc[] is not implemented or the register number of an accumulator operand is not less than _R_.
+* `lg` is 11 (reserved), or `lg` {ne} 00 and ext:zttg[] is not implemented.
+* `a` is 0 and a matrix-register operand is not aligned to _G_ = 2^`lg`^.
+* `a` is 1, and ext:zttc[] is not implemented or an accumulator register number is not less than _R_.
+* `a` is 1 and `form` is 001 or 010 with `lg` {ne} 00; or `form` is 110 or 111 with `lg` {ne} 01 or _ms2_ odd.
 * `form` is 001 and the element width is greater than XLEN.
-* `form` is 110 or 111, and ext:zttg[] is not implemented or _ms2_ is odd.
 * `rm` is reserved for the datatype (<<ztt-rounding>>), or `rm` is DYN and csr:frm[] holds a reserved value.
 * `sat` is 0 and reserved for the datatype (<<ztt-saturation>>).
-* A reserved field, bits 38:37 without an immediate or bits 63:61, is not 0.
+* A reserved field, bits 38:37 without an immediate or bit 63, is not 0.
 
 Operation::
 [source,sail]
 --
-mapping clause encdec64 = MMUL2EXP(mod, a, md, ms1, f2, td, rm, sat, t1, t2, form, s2, ih)
-  <-> s2 @ form @ t2 @ t1 @ sat @ rm @ td @ ih @ ZTT_ZLMAJ @ 0b11
+mapping clause encdec64 = MMUL2EXP(mod, a, md, ms1, f2, td, rm, sat, t1, t2, lg, form, ih)
+  <-> 0b0 @ form @ lg @ t2 @ t1 @ sat @ rm @ td @ ih @ ZTT_ZLMAJ @ 0b11
     @ 0b00101 @ mod @ a @ f2 @ ms1 @ 0b100 @ md @ ZTT_ZLOP @ 0b11111
 
-function clause execute MMUL2EXP(mod, a, md, ms1, f2, td, rm, sat, t1, t2, form, s2, ih) = {
+function clause execute MMUL2EXP(mod, a, md, ms1, f2, td, rm, sat, t1, t2, lg, form, ih) = {
   if not(ztt_enabled()) then return Illegal_Instruction();
   /* A floating-point datatype needs F, D for FP64, and FS. */
   if not(ztt_fp_enabled(td)) then return Illegal_Instruction();
-  /* An integer datatype or a floating-point datatype other than E8M0 and TF32;
-     INT32, UINT32, or FP32 on accumulators.  The exponent is a signed integer of
-     the same width. */
   if t1 != td | not(ztt_ew_arith_type(a, td)) then return Illegal_Instruction();
   let w = ztt_type_width(td);
   if t2 != ztt_signed_type(w) then return Illegal_Instruction();
   if mod == 0b1 & not(ztt_is_int(td)) then return Illegal_Instruction();
   if not(mmul2exp_form(a, form)) then return Illegal_Instruction();
-  /* An operand is one matrix register or, with a set, an accumulator register;
-     ztt_ew_operand returns None() for an accumulator operand without Zttc and for
-     an accumulator register number of R or more.  f2 and ih hold the second source;
-     ztt_ew_source2 returns None() for a scalar wider than XLEN, a floating-point
-     immediate, a slot index out of range, a group without Zttg or one that is not
-     aligned, and a reserved field that is not 0. */
-  let dst  : option(ztt_operand) = ztt_ew_operand(a, md, td);
-  let src1 : option(ztt_operand) = ztt_ew_operand(a, ms1, t1);
-  let src2 : option(ztt_source2) = ztt_ew_source2(a, form, f2, ih, t2, s2);
+  if lg == 0b11 then return Illegal_Instruction();
+  if lg != 0b00 & not(currentlyEnabled(Ext_Zttg)) then return Illegal_Instruction();
+  let dst  : option(ztt_operand) = ztt_ew_operand(a, md, td, lg);
+  let src1 : option(ztt_operand) = ztt_ew_operand(a, ms1, t1, lg);
+  let src2 : option(ztt_source2) = ztt_ew_source2(a, form, f2, ih, t2, lg, 0b000);
   if dst == None() | src1 == None() | src2 == None() then return Illegal_Instruction();
   if not(ztt_sat_valid(t1, td, sat)) then return Illegal_Instruction();
   let rmd : option(ztt_rounding) = ztt_rounding_mode(t1, td, rm);   /* DYN reads frm */
   if rmd == None() then return Illegal_Instruction();
 
   let N = ztt_N();
-  /* A matrix register holds RLEN/w columns, and an accumulator register N. */
-  let C = if a == 0b1 then N else ztt_RLEN() / ztt_type_width(td);
+  let G = 2 ^ unsigned(lg);
+  let C = if a == 0b1 then N else G * (ztt_RLEN() / ztt_type_width(td));
   let x = ztt_read_operand(the(src1), N, C);
-  /* A scalar operand is every element; a row broadcast has v[c] in element (r, c),
-     and a column broadcast v[r]. */
   let y = ztt_read_source2(the(src2), N, C);
   var flags : bits(5) = zeros();
   foreach (r from 0 to (N - 1)) {
     foreach (c from 0 to (C - 1)) {
       let e0 : int = signed(ztt_element(y, r, c));
       let k  : int = if mod == 0b1 then e0 % w else e0;   /* 0 to w - 1 with mod */
-      /* x * 2^k: for an integer datatype a left shift, or a right shift by -k that
-         rounds the discarded bits. */
       let (e, f) = ztt_mul2exp(td, ztt_element(x, r, c), k, the(rmd), sat);
       ztt_write_element(the(dst), r, c, e);
       flags = flags | f;
@@ -156,7 +150,7 @@ function clause execute MMUL2EXP(mod, a, md, ms1, f2, td, rm, sat, t1, t2, form,
 
 function mmul2exp_form(a : bits(1), form : bits(3)) -> bool =
   match (a, form) {
-    (0b0, 0b000) => true,    /* matrix register */
+    (0b0, 0b000) => true,    /* matrix register or group */
     (_,   0b001) => true,    /* X register */
     (_,   0b010) => true,    /* immediate */
     (0b1, 0b110) => true,    /* row broadcast */
@@ -172,15 +166,15 @@ Included in::
 |Minimum version
 |Lifecycle state
 
-|ext:zttb[] (<<ext:zttb>>)
+|ext:zttb[] (<<ext:zttb>>), for `a` = 0, `lg` = 00
 |0.1
 |Draft
 
-|ext:zttc[] (<<ext:zttc>>), for accumulator operands
+|ext:zttc[] (<<ext:zttc>>), for accumulator operands (`a` = 1)
 |0.1
 |Draft
 
-|ext:zttg[] (<<ext:zttg>>), for a broadcast operand
+|ext:zttg[] (<<ext:zttg>>), for register groups (`lg` = 01 or 10)
 |0.1
 |Draft
 |===

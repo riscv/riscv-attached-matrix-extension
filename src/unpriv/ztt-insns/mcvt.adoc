@@ -3,28 +3,18 @@
 ==== insn:mcvt[]
 
 Synopsis::
-Convert between datatypes and register classes
+Convert between datatypes on matrix-register operands
 
 Mnemonic::
 insn:mcvt[_md_``x``__G__._td_, _ms1_``x``__G__._t1_[, _rm_\][, sat\]] +
 insn:mcvt[_md_[_sd_\]._td_, _ms1_``x``__G__._t1_[, _rm_\][, sat\]] +
-insn:mcvt[_md_``x``__G__._td_, _ms1_[_s1_\]._t1_[, _rm_\][, sat\]] +
-insn:mcvt[_md_[_sd_\]._td_, _ms1_[_s1_\]._t1_[, _rm_\][, sat\]] +
-insn:mcvt[_md_``x``__G__._td_, _accs_._t1_[, _rm_\][, sat\]] +
-insn:mcvt[_md_[_sd_\]._td_, _accs_._t1_[, _rm_\][, sat\]] +
-insn:mcvt[_accd_._td_, _ms1_``x``__G__._t1_[, _rm_\][, sat\]] +
-insn:mcvt[_accd_._td_, _ms1_[_s1_\]._t1_[, _rm_\][, sat\]] +
-insn:mcvt[_accd_._td_, _accs_._t1_[, _rm_\][, sat\]]
+insn:mcvt[_md_``x``__G__._td_, _ms1_[_s1_\]._t1_[, _rm_\][, sat\]]
 +
-``x``__G__ is omitted for _G_ = 1, and the slot index is written for every slot operand, including `[0]`.
-An accumulator operand converted to or from a matrix-register operand takes a part index, written as in `acc0[3]` and omitted when 0.
+``x``__G__ is omitted for _G_ = 1 (`lg` = 00), and the 5-bit slot index is written for every slot operand, including `[0]`.
 
 Pseudoinstructions::
 insn:mmv[md,ms1] {rightarrow} insn:mcvt[md.uint16,ms1.uint16] +
-insn:mmv[md``x``__G__,ms1``x``__G__] {rightarrow} insn:mcvt[md``x``__G__.uint16,ms1``x``__G__.uint16] +
-insn:mmv[accd,accs] {rightarrow} insn:mcvt[accd.uint32,accs.uint32] +
-insn:mmv[mdx2,accs] {rightarrow} insn:mcvt[mdx2.uint32,accs.uint32] +
-insn:mmv[accd,ms1x2] {rightarrow} insn:mcvt[accd.uint32,ms1x2.uint32]
+insn:mmv[md``x``__G__,ms1``x``__G__] {rightarrow} insn:mcvt[md``x``__G__.uint16,ms1``x``__G__.uint16]
 
 Encoding::
 [wavedrom, , svg]
@@ -35,8 +25,8 @@ Encoding::
     { bits: 5, name: 'md' },
     { bits: 3, name: '010', attr: ['CVT'] },
     { bits: 5, name: 'ms1' },
-    { bits: 5, name: '00000' },
-    { bits: 7, name: 'op' },
+    { bits: 5, name: 'sd' },
+    { bits: 7, name: '0000000', attr: ['MCVT'] },
     { bits: 2, name: '11', attr: ['Zl'] },
     { bits: 3, name: 'zlmaj' },
     { bits: 2, name: '00' },
@@ -44,22 +34,11 @@ Encoding::
     { bits: 3, name: 'rm' },
     { bits: 1, name: 'sat' },
     { bits: 5, name: 't1' },
-    { bits: 3, name: 's1' },
-    { bits: 2, name: '00' },
-    { bits: 3, name: 'kc' },
-    { bits: 3, name: 'sd' }
+    { bits: 5, name: 's1' },
+    { bits: 2, name: 'lg' },
+    { bits: 4, name: '0000' }
 ], config:{lanes: 2, hspace: 1024}}
 ....
-
-[%autowidth]
-[%header,cols="<,<,<"]
-|===
-|`op` |Destination |Source
-|`0000000` |matrix register |matrix register
-|`0000001` |matrix register |accumulator register
-|`0000010` |accumulator register |matrix register
-|`0000011` |accumulator register |accumulator register
-|===
 
 Arguments::
 
@@ -70,37 +49,36 @@ Arguments::
 |Direction
 |Definition
 
-| _ms1_ | input | Source: a matrix-register operand or an accumulator register of datatype _t1_
-| _md_ | output | Destination: a matrix-register operand or an accumulator register of datatype _td_
+| _ms1_ | input | Source matrix-register operand of datatype _t1_
+| _md_ | output | Destination matrix-register operand of datatype _td_
 |===
 
-Column Field::
-[#norm:mcvt_kc]#`kc` gives 2^`kc`^{nbsp}{times}{nbsp}__T__ = 2^`kc`^{nbsp}{times}{nbsp}RLEN/16, the number of columns of both operands.
-A matrix-register operand of element width _w_ occupies _G_ = 2^`kc`^{nbsp}{times}{nbsp}__w__/16 registers.#
+Group and Slot Fields::
+[#norm:mcvt_lg]#insn:mcvt[] converts between two matrix-register operands (`op` = 0000000; other `op` values are reserved).
+The 2-bit field `lg` (bits 59:58) encodes _G_~max~ = 2^`lg`^ in {1, 2, 4} (`lg` = 11 is reserved; `lg` {ne} 00 requires ext:zttg[]).
+Let _w_~max~ = max(_w_~d~, _w_~1~) and _w_~min~ = min(_w_~d~, _w_~1~).
+Both operands hold _C_ = 2^`lg`^{nbsp}{times}{nbsp}RLEN/_w_~max~ columns: the wider operand occupies _G_~max~ = 2^`lg`^ consecutive registers (its 5-bit slot index must be 0), and the narrower operand occupies _G_~min~ = 2^`lg`^{nbsp}{times}{nbsp}__w__~min~/_w_~max~ registers:#
 +
-* With an accumulator operand, `kc` is 0: the operands hold _T_ = RLEN/16 columns, the columns of the part that `sd` or `s1` of the accumulator operand selects, or _N_ between two accumulator registers.
-* With `kc` = 0, a matrix-register operand narrower than 16 bits is a slot (_G_ < 1), selected by `sd` or `s1`; wider operands occupy _w_/16 registers.
-* With `kc` > 0, both operands are matrix registers of 16 bits or narrower, and each _G_ is 1, 2, or 4.
-* `sd` and `s1` are otherwise 0 for an operand that is neither a slot nor a part.
+* If _G_~min~ {ge} 1, the narrower operand is a single register or an aligned group of _G_~min~ registers, and its 5-bit slot index (`sd` in bits 24:20 or `s1` in bits 57:53) must be 0.
+* If _G_~min~ < 1, the narrower operand occupies a 1/_r_~eff~ slot of one register, where _r_~eff~ = _w_~max~ / (2^`lg`^{nbsp}{times}{nbsp}__w__~min~) {le} 32, selected by its 5-bit slot index in `0 .. r_eff - 1`.
 +
 [source,asm]
 ----
-mcvt  m4[1].e4m3, acc1.fp32, rne     # kc = 0, sd = 1
-mcvt  acc0.fp32, m2[3].e2m1          # kc = 0, s1 = 3
-mcvt  m6.bf16, m8[0].e4m3            # kc = 0, s1 = 0; m6 is not a slot
-mcvt  m8x2.bf16, m0.int8             # kc = 1: G = 2 and G = 1
+mcvt  m8.bf16, m4x2.fp32             # lg = 01 (Zttg): G_max = 2 (FP32), G_min = 1 (BF16)
+mcvt  m6.bf16, m8[0].e4m3            # lg = 00 (Zttb): G_max = 1 (BF16), G_min = 1/2 (s1 = 0)
+mcvt  m8x2.bf16, m0.int8             # lg = 01 (Zttg): G_max = 2 (BF16), G_min = 1 (INT8)
+mcvt  m2[1].int8, m4.fp32, sat       # lg = 00 (Zttb): G_max = 1 (FP32), G_min = 1/4 (sd = 1)
 ----
 +
-In assembly, `kc` follows from the operands, which must hold the same number of columns, and the slot index is written for every slot operand.
+In assembly, `lg` follows from the group suffix of the widest matrix-register operand.
 
 Description::
-[#norm:mcvt_op]#insn:mcvt[] converts each element of the source from _t1_ to _td_, as specified in <<ztt-ops-mcvt>>, rounding as selected by `rm` and saturating as selected by `sat`.#
-[#norm:mcvt_op_merge]#A slot or part destination leaves the rest of its register unchanged.#
-[#norm:mcvt_op_overlap]#The source is read in full before the destination is written.#
-[#norm:mcvt_part_range]#The behavior is UNSPECIFIED if the index of an accumulator operand converted to or from a matrix-register operand is 16__N__/RLEN or more.#
+[#norm:mcvt_op]#insn:mcvt[] converts each element of source matrix-register operand _ms1_ from _t1_ to _td_ and writes it to destination matrix-register operand _md_, as specified in <<ztt-ops-mcvt-mm>>, rounding as selected by `rm` and saturating as selected by `sat`.#
+[#norm:mcvt_op_merge]#Writing a slot destination leaves the rest of its register unchanged.#
+[#norm:mcvt_op_overlap]#The source is read in full before the destination is written, so the two may overlap.#
 [#norm:mcvt_fflags]#Floating-point exception flags accrue in csr:fflags[].#
 +
-insn:mmv[] copies registers without changing a bit, as insn:mcvt[] between unsigned integer datatypes of equal width.
+insn:mmv[] copies matrix registers without changing a bit, as insn:mcvt[] between unsigned 16-bit integer operands.
 
 Exceptions::
 [#norm:mcvt_illegal]#_Illegal Instruction_ is raised if any of the following conditions holds:#
@@ -108,77 +86,55 @@ Exceptions::
 * csr:mstatus[ts] is Off, or V=1 and csr:vsstatus[ts] is Off.
 * _t1_ or _td_ is a floating-point datatype, and ext:f[] is not implemented, or csr:mstatus[fs] is Off, or V=1 and csr:vsstatus[fs] is Off.
 * _t1_ or _td_ is FP64 and ext:d[] is not implemented.
-* The pair of _t1_ and _td_ is not supported (<<ztt-ops-mcvt>>), or names a reserved type code.
-* `kc` is greater than 5, or `kc` is not 0 and an operand is an accumulator register.
-* A matrix-register operand's _G_ is not valid for its element width (<<ztt-g-table>>), or names a group that is not aligned (<<ztt-groups>>).
-* A matrix-register operand's _G_ is 2 or 4 and ext:zttg[] is not implemented.
-* A slot index is 16/__w__ or more, or is not 0 for a matrix-register operand that is not a slot.
-* The index of an accumulator operand is not 0 in a conversion between accumulator registers.
-* An accumulator register number is not less than _R_, or is odd for a 64-bit datatype.
+* The pair of _t1_ and _td_ is not supported (<<ztt-ops-mcvt-mm>>), or names a reserved type code.
+* `lg` is 11 (reserved), or `lg` {ne} 00 and ext:zttg[] is not implemented.
+* A matrix-register group is not aligned (<<ztt-groups>>).
+* A slot index is _w_~max~ / (2^`lg`^{nbsp}{times}{nbsp}__w__~min~) or more, or a non-slot operand has a nonzero index (`sd` or `s1`).
 * `rm` is reserved for the datatypes (<<ztt-rounding>>), or `rm` is DYN and csr:frm[] holds a reserved value.
 * `sat` is 0 and reserved for the datatypes (<<ztt-saturation>>).
-* A reserved field, bits 24:20, 38:37, or 57:56, is not 0.
+* A reserved field, bits 31:25 (other than `0000000`), 38:37, or 63:60, is not 0.
 
 Operation::
 [source,sail]
 --
-mapping clause encdec64 = MCVT(cls, md, ms1, td, rm, sat, t1, kc, sd, s1)
-  <-> sd @ kc @ 0b00 @ s1 @ t1 @ sat @ rm @ td @ 0b00 @ ZTT_ZLMAJ @ 0b11
-    @ mcvt_op(cls) @ 0b00000 @ ms1 @ 0b010 @ md @ ZTT_ZLOP @ 0b11111
+mapping clause encdec64 = MCVT(md, ms1, td, rm, sat, t1, lg, sd, s1)
+  <-> 0b0000 @ lg @ s1 @ t1 @ sat @ rm @ td @ 0b00 @ ZTT_ZLMAJ @ 0b11
+    @ 0b0000000 @ sd @ ms1 @ 0b010 @ md @ ZTT_ZLOP @ 0b11111
 
-mapping mcvt_op : mcvt_classes <-> bits(7) = {
-  MCVT_MM <-> 0b0000000,
-  MCVT_MA <-> 0b0000001,
-  MCVT_AM <-> 0b0000010,
-  MCVT_AA <-> 0b0000011
-}
-
-function clause execute MCVT(cls, md, ms1, td, rm, sat, t1, kc, sd, s1) = {
-  /* Every check depends only on the encoding, R and frm. */
+function clause execute MCVT(md, ms1, td, rm, sat, t1, lg, sd, s1) = {
+  /* Every check depends only on the encoding and frm. */
   if not(ztt_enabled()) then return Illegal_Instruction();
   /* A floating-point datatype needs F, D for FP64, and FS. */
   if not(ztt_fp_enabled(t1) & ztt_fp_enabled(td)) then return Illegal_Instruction();
   if not(ztt_mcvt_supported(t1, td)) then return Illegal_Instruction();
-  if unsigned(kc) > 5 then return Illegal_Instruction();
-  let (d_is_m, s_is_m) = mcvt_is_m(cls);
-  if not(d_is_m & s_is_m) & kc != 0b000 then return Illegal_Instruction();
-  /* A matrix-register operand is a group of G = 2^kc * w / 16 registers, or a slot;
-     an accumulator operand converted with one is the part its index selects.
-     ztt_cvt_operand returns None() for a G that is not valid for the element width,
-     for G > 1 without Zttg, and for a slot index out of range;
-     a part index of 16N/RLEN or more is UNSPECIFIED. */
-  let dst : option(ztt_operand) = ztt_cvt_operand(d_is_m, md, td, kc, sd);
-  let src : option(ztt_operand) = ztt_cvt_operand(s_is_m, ms1, t1, kc, s1);
-  if dst == None() | src == None() then return Illegal_Instruction();
-  if not(ztt_sat_valid(t1, td, sat)) then return Illegal_Instruction();
-  let rmd : option(ztt_rounding) = ztt_rounding_mode(t1, td, rm);   /* DYN reads frm */
-  if rmd == None() then return Illegal_Instruction();
-
-  let N = ztt_N();
-  /* Two accumulator registers convert all N columns. */
-  let C = if d_is_m | s_is_m then 2 ^ unsigned(kc) * (ztt_RLEN() / 16) else N;
-  /* The source is read in full first, as the operands may overlap. */
-  let x = ztt_read_operand(the(src), N, C);
-  var flags : bits(5) = zeros();
-  foreach (r from 0 to (N - 1)) {
-    foreach (c from 0 to (C - 1)) {
-      let (e, f) = ztt_convert(td, t1, ztt_element(x, r, c), the(rmd), sat);
-      ztt_write_element(the(dst), r, c, e);   /* a slot or part leaves the rest unchanged */
-      flags = flags | f;
+  if lg == 0b11 then return Illegal_Instruction();
+  if lg != 0b00 & not(currentlyEnabled(Ext_Zttg)) then return Illegal_Instruction();
+  /* ztt_cvt_mm_operands derives (dst, src, C) from (md, ms1, td, t1, lg, sd, s1):
+     C = 2^lg * RLEN / max(wd, w1), G_i = 2^lg * w_i / max(wd, w1);
+     rejects misaligned groups, out-of-range slot indices, or nonzero index on non-slot. */
+  match ztt_cvt_mm_operands(md, ms1, td, t1, lg, sd, s1) {
+    None()            => return Illegal_Instruction(),
+    Some(dst, src, C) => {
+      if not(ztt_sat_valid(t1, td, sat)) then return Illegal_Instruction();
+      let rmd : option(ztt_rounding) = ztt_rounding_mode(t1, td, rm);   /* DYN reads frm */
+      if rmd == None() then return Illegal_Instruction();
+      let N = ztt_N();
+      /* The source is read in full first, as the operands may overlap. */
+      let x = ztt_read_operand(src, N, C);
+      var flags : bits(5) = zeros();
+      foreach (r from 0 to (N - 1)) {
+        foreach (c from 0 to (C - 1)) {
+          let (e, f) = ztt_convert(td, t1, ztt_element(x, r, c), the(rmd), sat);
+          ztt_write_element(dst, r, c, e);   /* a slot leaves the rest unchanged */
+          flags = flags | f;
+        }
+      };
+      accrue_fflags(flags);
+      ztt_set_dirty();
+      RETIRE_SUCCESS
     }
-  };
-  accrue_fflags(flags);
-  ztt_set_dirty();
-  RETIRE_SUCCESS
-}
-
-function mcvt_is_m(cls : mcvt_classes) -> (bool, bool) =
-  match cls {
-    MCVT_MM => (true, true),
-    MCVT_MA => (true, false),
-    MCVT_AM => (false, true),
-    MCVT_AA => (false, false)
   }
+}
 --
 
 Included in::
@@ -188,11 +144,11 @@ Included in::
 |Minimum version
 |Lifecycle state
 
-|ext:zttb[] (<<ext:zttb>>)
+|ext:zttb[] (<<ext:zttb>>), for `lg` = 00
 |0.1
 |Draft
 
-|ext:zttg[] (<<ext:zttg>>), for operands of register groups
+|ext:zttg[] (<<ext:zttg>>), for `lg` = 01 or 10 (register groups)
 |0.1
 |Draft
 

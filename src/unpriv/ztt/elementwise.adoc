@@ -4,7 +4,7 @@
 The elementwise operations compute each element of the destination from the corresponding elements of the sources.
 They serve the steps of a kernel between matrix multiplies, such as scaling, activation functions, and normalization.
 
-[#norm:Ztt_ew_operands]#An elementwise operation applies to corresponding elements of matrix-register operands of one element width, each of which is one matrix register, or of accumulator registers as listed in <<ztt-acc-ops-table>>.#
+[#norm:Ztt_ew_operands]#An elementwise operation applies to corresponding elements of matrix-register operands of one element width, each occupying _G_ = 2^`lg`^ registers (`lg` = 00 in ext:zttb[], or `lg` = 01 / 10 with ext:zttg[]), or of accumulator registers as listed in <<ztt-acc-ops-table>>.#
 
 [[ztt-ops-ew-scalar]]
 ===== Scalar Operands
@@ -18,7 +18,8 @@ On accumulators, <<ztt-acc-ops-table>> lists the operations that take one.#
 The first source is never a scalar: insn:msub[] subtracts the scalar, and a compare has it on the right.
 In assembly, a scalar operand is an X register name or an immediate.
 
-NOTE: Elementwise operations take no register groups (<<ztt-groups>>), so an _N_ {times} _N_ matrix of a 32-bit or 64-bit datatype in matrix registers takes two or four instructions.
+NOTE: With ext:zttg[], elementwise operations on matrix registers (`a` = 0) accept `lg` = 01 (_G_ = 2) and `lg` = 10 (_G_ = 4), so an _N_ {times} _N_ matrix of 32-bit or 64-bit elements held in a group of two or four matrix registers can be processed by a single elementwise instruction.
+On ext:zttb[] alone (`lg` = 00), each elementwise instruction operates on single matrix registers.
 
 [[ztt-ops-arith]]
 ===== Arithmetic
@@ -152,7 +153,8 @@ mmul    m10.fp32, m10.fp32, m8.fp32       # (x - mean) / sqrt(variance + epsilon
 
 [#norm:Ztt_acc_types]#An accumulator operand of an elementwise operation or of a reduction has the datatype INT32, UINT32, or FP32, of those that the operation supports.#
 
-[#norm:Ztt_acc_madd_m]#When the second operand of insn:madd[] is a matrix-register operand, it holds a tile (<<ztt-operands>>), and its datatype is one that converts exactly to the accumulator datatype; its elements are converted, and the sum is rounded once.#
+[#norm:Ztt_acc_madd_m]#When the second operand of insn:madd[] is a matrix-register operand (`form` = 100, requiring ext:zttc[] where RLEN = 16__N__), it holds an _N_ {times} _N_ matrix selected explicitly by `lg`: `lg` = 00 for _w_~2~ {le} 16 (a slot selected by `s2` = `{bit 63, bits 38:37}` when _w_~2~ < 16, or one register when _w_~2~ = 16), and `lg` = 01 (requiring ext:zttg[]) for _w_~2~ = 32.
+Its datatype must convert exactly to the accumulator datatype; its elements are converted, and the sum is rounded once.#
 [#norm:Ztt_exact]#A datatype _converts exactly_ to another if every value of the first is a value of the second; <<ztt-exact-table>> lists the datatypes that do.#
 
 [[ztt-exact-table]]
@@ -166,15 +168,15 @@ mmul    m10.fp32, m10.fp32, m8.fp32       # (x - mean) / sqrt(variance + epsilon
 |===
 
 NOTE: The operations of <<ztt-acc-ops-table>> let an accumulator be an operand without a spill to a matrix register; an implementation may execute one by converting the accumulator into an operand that no instruction names and operating on that operand.
-Other operations on accumulators, such as GELU, convert to a matrix register with insn:mcvt[] and continue there.
+Other operations on accumulators, such as GELU, move the accumulator to matrix registers with insn:mmv.m.a[] and continue there.
 
 [source,asm]
 ----
-madd.row  acc0.fp32, acc0.fp32, m12x2.fp32     # bias per output column
-madd      acc0.fp32, acc0.fp32, m2.bf16        # residual add, widening
-mmax      acc0.fp32, acc0.fp32, x0             # ReLU: x0 holds +0.0
-mmul      acc2.fp32, acc2.fp32, t0             # scale by 1/sqrt(d), from t0
-msmul.row acc1.int32, acc1.int32, m14x2.int32, rmm  # per-channel multiplier
+madd.row  acc0.fp32, acc0.fp32, m12x2.fp32     # lg = 01 (Zttg): bias per output column
+madd      acc0.fp32, acc0.fp32, m2.bf16        # lg = 00: residual add, widening
+mmax      acc0.fp32, acc0.fp32, x0             # lg = 00: ReLU, x0 holds +0.0
+mmul      acc2.fp32, acc2.fp32, t0             # lg = 00: scale by 1/sqrt(d), from t0
+msmul.row acc1.int32, acc1.int32, m14x2.int32, rmm  # lg = 01 (Zttg): per-channel multiplier
 ----
 
 [[ztt-ops-bcast]]
@@ -183,7 +185,7 @@ msmul.row acc1.int32, acc1.int32, m14x2.int32, rmm  # per-channel multiplier
 A broadcast operand supplies one vector to every row or to every column of an operation on an accumulator.
 
 [#norm:Ztt_bcast_type]#A broadcast operand has the datatype of the accumulator, or INT32 as the exponent of insn:mmul2exp[].#
-[#norm:Ztt_bcast]#A broadcast operand is a vector _v_ taken from a matrix-register operand that holds a tile (<<ztt-operands>>).
-In the row form, written with the suffix `.row`, _v_ is row 0 of the tile, and element (_i_, _j_) of the result uses _v_~__j__~; in the column form, written `.col`, _v_ is column 0, and element (_i_, _j_) uses _v_~__i__~.#
+[#norm:Ztt_bcast]#A broadcast operand is a vector _v_ of _N_ elements taken from a matrix-register operand that holds an _N_ {times} _N_ matrix (at RLEN = 16__N__, a 32-bit group of 2 registers with explicit `lg` = 01, requiring ext:zttg[]).
+In the row form, written with the suffix `.row`, _v_ is row 0 of the operand, and element (_i_, _j_) of the result uses _v_~__j__~; in the column form, written `.col`, _v_ is column 0, and element (_i_, _j_) uses _v_~__i__~.#
 
 NOTE: A load with _LD_ = 0 and a column reduction (<<ztt-ops-reduce>>) write a vector to every row, where the row form reads it; a transposing load with _LD_ = 0 and a row reduction write it to every column, where the column form reads it.

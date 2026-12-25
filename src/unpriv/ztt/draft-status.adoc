@@ -15,12 +15,12 @@ The design rationale, the open decisions, and the candidate extensions are recor
 |CSR addresses |<<ztt-amenlenb>>, <<ztt-amerows>> |Not allocated.
 |Short forms of the matrix multiplies |<<ztt-enc32-mm-table>> |The datatype combinations are provisional.
 |64-bit major opcode |<<ztt-encoding-64>> |`zlop` and `zlmaj` are placeholders: Zl has not defined its 64-bit formats.
-|Elementwise format |<<ztt-enc64-ew-fig>> |A proposal. To confirm: `t2` for a scalar operand, the split of the immediate, and `mod` as a value of `fn`. The reductions have no encoding.
-|Accumulator pairs |<<ztt-ops-acc>>, <<ztt-ops-reduce>> |Whether the elementwise operations and the reductions take accumulator pairs. With an accumulator operand, this chapter defines them for INT32, UINT32, and FP32 only.
+|Elementwise format |<<ztt-enc64-ew-fig>> |A proposal. To confirm: `t2` for a scalar operand, the split of `imm[6:5]` and `s2`, and `mod` as a value of `fn`. The reductions have no encoding.
+|64-bit accumulators in EW/reductions |<<ztt-ops-acc>>, <<ztt-ops-reduce>> |Whether elementwise operations and reductions take 64-bit accumulators. With an accumulator operand, this chapter defines them for INT32, UINT32, and FP32 only.
 |Reserved value in csr:frm[] |<<ztt-rounding>>, <<ztt-legality>> |Whether an instruction with a dynamic rounding mode traps. The chapter reserves the behavior, as F does; the instruction pages raise an illegal-instruction exception.
 |Infinite result in a datatype without infinity |<<ztt-saturation>> |Whether an infinite result that is not an overflow raises a flag.
 |insn:mmaccs[] |<<ztt-ops-mmaccs>> |The name, the `.b16` suffix, and the widths of `r1` and `r2` are provisional. Whether E2M3 and E3M2 belong to the `ofp8` extensions is open. The instruction has no page.
-|Conversions of whole registers |<<ztt-ops-mcvt>> |Forms that convert a whole register of elements narrower than 16 bits to or from an accumulator are not defined.
+|Reserved `lg` = 11 |<<ztt-enc-columns>> |`lg` = 11 is reserved for a future _G_ = 8 register-group extension.
 |Encoding map |<<ztt-encoding-map>> |Not written.
 |Instruction pages |<<ztt-insns>> |Present for some instructions only.
 |===

@@ -10,14 +10,14 @@ The others each add datatype combinations to the matrix multiply (<<ztt-ext-acc6
 ==== Overview
 
 ext:zttb[] is the base, which every implementation provides.
-ext:zttc[], ext:zttg[], and ext:zttn[] are modules that add to it: ext:zttc[] and ext:zttg[] each depend on ext:zttb[] alone, and ext:zttn[] depends on ext:zttc[] (<<ztt-ext-figure>>).
+ext:zttc[], ext:zttg[], and ext:zttn[] are modules that add to it: ext:zttc[] and ext:zttg[] each depend on ext:zttb[] alone, and ext:zttn[] depends on ext:zttc[] and ext:zttg[] (<<ztt-ext-figure>>).
 An implementation provides the base and any combination of modules that meets these dependencies, and a profile states the combination it requires.
 
-* ext:zttb[] serves the smallest units: each operand is one matrix register, whose rows may be shorter than those of the other extensions.
-* ext:zttc[] fixes the row length, so that a matrix register holds an _N_ {times} _N_ matrix of 16-bit elements, and operates on accumulators in place.
-* ext:zttg[] combines two or four matrix registers into one operand, at any row length.
-Groups admit elements of 32 and 64 bits, and give a matrix multiply on narrower elements two or four times the inner dimension.
-* ext:zttn[] adds the matrix multiply by B, which reads its second source by columns; its forms on register groups also require ext:zttg[].
+* ext:zttb[] is the base extension: each matrix operand is one matrix register (`lg` = 00) or a slot, supporting every datatype from 2 bits to 64 bits, while permitting shorter row lengths RLEN {le} 16__N__.
+* ext:zttc[] fixes the row length to RLEN = 16__N__, doubles the accumulator count to _R_ = 8, and adds operations on accumulators in place.
+* ext:zttg[] enables register groups (`lg` = 01 for _G_ = 2 and `lg` = 10 for _G_ = 4) across all 64-bit instructions (including matrix multiplies, conversions, elementwise operations, and memory accesses) and 32-bit group forms, at any row length.
+For datatypes narrower than 16 bits, groups expand _K_ and data parallelism; for 32-bit and 64-bit datatypes at RLEN = 16__N__, groups of 2 and 4 naturally form _N_ {times} _N_ square operands.
+* ext:zttn[] depends on ext:zttc[], ext:zttg[], and ext:f[], and adds insn:mmaccn[] (A {times} B), using explicit `lg` = 00 for 16-bit, `lg` = 01 for 32-bit, and `lg` = 10 for 64-bit square operands.
 * ext:ztt[] comprises the three modules.
 
 [[ztt-ext-figure]]
@@ -26,13 +26,13 @@ image::ztt-extensions.svg[align="center",scaledwidth=90%]
 
 [[ztt-ext-table]]
 .Extensions of the Ztt family.
-[%autowidth,float="center",align="center",cols="<,<,<,<",options="header"]
+[float="center",align="center",cols="<12,<14,<20,<54",options="header"]
 |===
 |Extension |Kind |Dependencies |Adds
-|ext:zttb[] |Base |– |The instructions other than insn:mmaccn[] and the operations on accumulators, on operands of one matrix register or one slot (<<ztt-slots>>)
-|ext:zttc[] |Module |ext:zttb[], with RLEN = 16__N__ |Operations on accumulators (<<ztt-ops-acc>>), and the accumulator registers `acc4` to `acc7`
-|ext:zttg[] |Module |ext:zttb[] |Operands of register groups (<<ztt-groups>>)
-|ext:zttn[] |Module |ext:zttc[], ext:f[] |insn:mmaccn[]
+|ext:zttb[] |Base |– |All instructions other than insn:mmaccn[] and accumulator-mode elementwise/reduction operations, on single matrix registers (`lg` = 00) or slots across all element widths (2 to 64 bits)
+|ext:zttc[] |Module |ext:zttb[], with RLEN = 16__N__ |Operations on accumulators (<<ztt-ops-acc>>, <<ztt-ops-reduce>>), and the accumulator registers `acc4` to `acc7`
+|ext:zttg[] |Module |ext:zttb[] |Register groups (`lg` = 01 for _G_ = 2, `lg` = 10 for _G_ = 4; `lg` = 11 reserved for future _G_ = 8) across all matrix-register instructions (<<ztt-groups>>)
+|ext:zttn[] |Module |ext:zttc[], ext:zttg[], ext:f[] |insn:mmaccn[] (A {times} B on _N_ {times} _N_ square operands via explicit `lg`)
 |ext:ztt[] |Combination |ext:zttc[], ext:zttg[], ext:zttn[] |–
 |===
 
@@ -52,36 +52,33 @@ Each extension that adds datatype combinations states the extensions it depends 
 [#norm:Ztt_N]#Each hart that implements a Ztt extension defines two parameters: _N_, the number of rows of a matrix register, which must be a multiple of 4, and the row length RLEN, in bits.#
 // OPEN (decision 17): the minimum N.
 A minimum _N_ is not yet set (<<ztt-open>>).
-[#norm:Ztt_RLEN]#RLEN is 16__N__, except that ext:zttb[] permits shorter rows (<<ext:zttb>>); it is a multiple of 64, so that a row holds a whole number of elements of every width.#
+[#norm:Ztt_RLEN]#RLEN is 16__N__, except that ext:zttb[] permits shorter rows (<<ext:zttb>>); it is a multiple of 64, so that a row holds a whole number of elements of every width from 2 to 64 bits.#
 
 _N_ is the number of rows of a matrix register and the number of rows and columns of an accumulator register.
 RLEN is the length of a matrix-register row.
-It sets the number of elements a register holds and the inner dimension of a matrix multiply.
+It sets the number of elements a register holds (RLEN/__w__) and the inner dimension of a matrix multiply.
 Neither parameter changes which registers an operand occupies.
-
-_T_ = RLEN/16 denotes the number of columns of a tile (<<ztt-notation>>).
-With RLEN = 16__N__, _T_ = _N_.
 
 NOTE: The row length sets the size of a matrix unit.
 A matrix multiply forms _N_^2^ dot products of _K_ products each, and the 32 matrix registers hold 32__N__ {times} RLEN bits.
 With RLEN = 4__N__, both are a quarter of those with RLEN = 16__N__ for the same _N_, while each instruction still produces an _N_ {times} _N_ result.
 A given inner dimension then takes four times the matrix multiplies, and an accumulator register converts in parts.
 
-NOTE: Because RLEN is a multiple of 64, a row of _N_ or of _T_ elements is a whole number of bytes also for packed 6-bit elements (four in three bytes) and for 2-bit elements (four per byte).
+NOTE: Because RLEN is a multiple of 64, a row of a single matrix register holds an integer number of elements (RLEN/__w__ {ge} 1) for every width _w_ in {2, 4, 8, 16, 32, 64}, and a whole number of bytes also for packed 6-bit elements (four in three bytes) and for 2-bit elements (four per byte).
 
 Ztt supports binary code that executes on harts with different values of _N_ and RLEN, provided the harts support the datatypes and instructions it uses (<<ztt-compat>>).
 
-NOTE: Thread contexts with live Ztt state cannot be migrated between harts with different values of _N_ or RLEN.
+NOTE: Thread contexts with live Ztt state cannot be migrated between harts with different values of _N_, RLEN, or accumulator element width.
 
 [[ext:zttb]]
 ==== ext:zttb[] Base Attached Matrix Extension
 
-ext:zttb[] serves the smallest matrix units.
-The rows of its matrix registers may be shorter than those of the other extensions, while its accumulator registers remain _N_ {times} _N_.
+ext:zttb[] is the complete base extension for matrix units of any size.
+The rows of its matrix registers may be shorter than 16__N__, while its accumulator registers remain _N_ {times} _N_.
 
-[#norm:Ztt_ext_b]#ext:zttb[] includes every instruction of this chapter except insn:mmaccn[], the elementwise operations on accumulators (<<ztt-ops-acc>>), and the reductions with an accumulator operand (<<ztt-ops-reduce>>), in the forms in which each matrix-register operand is one register or a slot (<<ztt-operands>>).
-A form in which an operand occupies a register group raises an illegal-instruction exception unless ext:zttg[] is implemented.#
-The instructions that name an accumulator register are then insn:mmacc[], insn:mzero[], insn:mcvt[], and the accumulator loads and stores.
+[#norm:Ztt_ext_b]#ext:zttb[] includes every instruction of this chapter except insn:mmaccn[], the elementwise operations on accumulators (<<ztt-ops-acc>>), and the reductions with an accumulator operand (<<ztt-ops-reduce>>), in the forms where `lg` = 00 (each matrix-register operand is one register or a slot, <<ztt-operands>>).
+Any instruction with a nonzero `lg` raises an illegal-instruction exception unless ext:zttg[] is implemented.#
+The instructions that name an accumulator register are then insn:mmacc[], insn:mzero[], insn:mmv.m.a[], insn:mmv.a.m[], and the accumulator loads and stores.
 [#norm:Ztt_ext_b_acc]#ext:zttb[] has _R_ = 4 accumulator registers: an instruction that names `acc4` to `acc7` raises an illegal-instruction exception unless ext:zttc[] is implemented.#
 
 [#norm:Ztt_ext_b_rlen]#In ext:zttb[], RLEN is 16__N__, 8__N__, 4__N__, or 2__N__, and remains a multiple of 64 (<<ztt-params>>).#
@@ -89,45 +86,38 @@ A ratio is therefore available only at an _N_ for which it gives such a row leng
 // OPEN: the permitted ratios of RLEN to N.
 This list of ratios is provisional (<<ztt-open>>).
 
-Without ext:zttg[], each source of a matrix multiply is one register.
-ext:zttb[] then provides the combinations of <<ztt-mmacc-table>> with sources of 16 bits and narrower, at the _K_ of one register: from _T_ for 16-bit sources to 8__T__ = RLEN/2 for 2-bit sources.
-A tile then has fewer columns than an accumulator register, which converts in _N_/__T__ = 16__N__/RLEN parts (<<ztt-ops-mcvt>>).
+Without ext:zttg[], every source of a matrix multiply is a single matrix register (`lg` = 00).
+ext:zttb[] provides every datatype combination of <<ztt-mmacc-table>>—including TF32 and FP32 sources (and FP64 with Zttfp64mm)—at the single-register column count _K_ = RLEN/__w__, from RLEN/64 for 64-bit sources to RLEN/2 for 2-bit sources.
+Hardware gating for a ext:zttb[]-only implementation requires only checking `lg` = 00 in the explicit 2-bit group field (bits 59:58 of all 64-bit instructions, bits 21:20 of insn:mid.row[]/insn:mid.col[], and bits 11:10 of 32-bit insn:mmv.m.a[]/insn:mmv.a.m[] and matrix-multiply short forms).
 
 [[ext:zttc]]
 ==== ext:zttc[] Core Attached Matrix Extension
 
 [#norm:Ztt_ext_c]#ext:zttc[] depends on ext:zttb[], requires RLEN = 16__N__, has _R_ = 8 accumulator registers, and adds the elementwise operations on accumulators (<<ztt-ops-acc>>) and the reductions with an accumulator operand (<<ztt-ops-reduce>>).#
-It thus includes every instruction of this chapter except insn:mmaccn[], on operands of one register or one slot.
+It includes every instruction of this chapter except insn:mmaccn[], on single-register operands (`lg` = 00) and slots.
 
-With RLEN = 16__N__, _T_ = _N_.
-A matrix register holds an _N_ {times} _N_ matrix of 16-bit elements, and a slot has the shape of an accumulator register.
-A conversion therefore transfers a whole accumulator register, and the _K_ of a matrix multiply ranges from _N_ for 16-bit sources to 8__N__ for 2-bit sources (<<ztt-columns-table>>).
+With RLEN = 16__N__, a single matrix register (`lg` = 00) holds an _N_ {times} _N_ matrix of 16-bit elements, _N_ {times} 2__N__ of 8-bit, _N_ {times} _N_/2 of 32-bit, and _N_ {times} _N_/4 of 64-bit elements.
+A move between an accumulator and a single 16-bit matrix register (insn:mmv.m.a[]/insn:mmv.a.m[] with `e16`) transfers the whole accumulator in one part; moves with single 32-bit or 64-bit matrix registers transfer in 2 or 4 parts, or in one part when combined with ext:zttg[] (`lg` = 01 or 10).
 
 [[ext:zttg]]
 ==== ext:zttg[] Register-Group Extension
 
-ext:zttg[] serves two purposes.
-It admits elements wider than 16 bits: a group of two registers of 32-bit elements, or of four registers of 64-bit elements, holds the _T_ columns of one register of 16-bit elements.
-With RLEN = 16__N__, such a group is an _N_ {times} _N_ matrix.
-It also lengthens the inner dimension: with sources of 16 bits and narrower in groups, a matrix multiply has two or four times the _K_ of single registers (<<ztt-g-table>>).
+ext:zttg[] enables explicit register groups via the 2-bit `lg` field (`lg` = 01 for _G_ = 2 and `lg` = 10 for _G_ = 4; `lg` = 11 is reserved for a future _G_ = 8 extension) at any row length.
+It serves two purposes:
 
-[#norm:Ztt_ext_g]#ext:zttg[] depends on ext:zttb[] and adds the forms in which an operand occupies a group of two or four matrix registers (<<ztt-groups>>).
-The group forms of an instruction that ext:zttc[] adds also require ext:zttc[].#
+* For datatypes narrower than 16 bits (and 16-bit), groups double or quadruple the column count (e.g., _K_ in insn:mmacc[]) and data parallelism.
+* For 32-bit and 64-bit datatypes at RLEN = 16__N__, groups of _G_ = 2 (`lg` = 01) and _G_ = 4 (`lg` = 10) naturally form _N_ {times} _N_ square operands.
+
+[#norm:Ztt_ext_g]#ext:zttg[] depends on ext:zttb[] and adds the forms with `lg` = 01 (_G_ = 2) and `lg` = 10 (_G_ = 4) across all matrix-register instructions: matrix multiplies, accumulator-matrix moves, conversions, elementwise operations (including compares and bitwise operations), reductions, index matrices, and loads and stores (<<ztt-groups>>).
+The group forms of instructions that ext:zttc[] adds also require ext:zttc[].#
 ext:zttg[] adds no accumulator registers.
-Groups follow the row length, so with ext:zttb[] alone a group of 32- or 64-bit elements holds _T_ columns and converts to and from an accumulator register in parts (<<ztt-ops-mcvt>>).
-The group forms are:
-
-* matrix multiplies with TF32 and FP32 sources, and those with two and four times the _K_ of single registers;
-* loads and stores of register groups;
-* conversions, operations with an accumulator operand, and index matrices whose matrix-register operand occupies a group.
 
 [[ext:zttn]]
 ==== ext:zttn[] A {times} B Matrix-Multiply Extension
 
-[#norm:Ztt_ext_n]#ext:zttn[] depends on ext:zttc[] and ext:f[], and adds insn:mmaccn[] (<<ztt-ops-mmacc>>).#
+[#norm:Ztt_ext_n]#ext:zttn[] depends on ext:zttc[], ext:zttg[], and ext:f[], and adds insn:mmaccn[] (<<ztt-ops-mmacc>>).#
 insn:mmaccn[] multiplies A by B, where insn:mmacc[] multiplies A by the transpose of B.
-Its FP16 and BF16 sources are single registers.
-Its TF32 and FP32 sources are groups of two registers, and so also require ext:zttg[].
+With RLEN = 16__N__, insn:mmaccn[] operates on _N_ {times} _N_ square sources selected explicitly via `lg`: `lg` = 00 (_G_ = 1) for FP16 and BF16, `lg` = 01 (_G_ = 2) for TF32 and FP32, and (when Zttfp64mm is implemented) `lg` = 10 (_G_ = 4) for FP64.
 
 [[ext:ztt]]
 ==== ext:ztt[] Attached Matrix Extension
@@ -147,20 +137,20 @@ As there, `x` before the input type denotes sources with a scale per block of 32
 ==== 64-Bit Accumulation Extensions
 
 [#norm:Ztt_ext_acc64]#Each extension in <<ztt-acc64-table>> adds its datatype combinations to insn:mmacc[].
-Implementing any of them adds accumulator pairs (<<ztt-acc-layout>>) and the `e64` accumulator loads and stores (<<ztt-memory-addressing>>).#
+Implementing any of them widens each accumulator register to hold _N_ {times} _N_ 64-bit elements (<<ztt-acc-layout>>) and enables the `e64` accumulator loads, stores, and moves (<<ztt-memory-addressing>>, <<ztt-ops-mmvma>>).#
 
 [[ztt-acc64-table]]
 .64-bit accumulation extensions.
 [%autowidth,float="center",align="center",cols="<,<,<,<",options="header"]
 |===
 |Extension |Dependencies |A and B |C
-|Zttfp64mm |ext:zttg[], ext:d[] |FP64 |FP64
-|Zttfp32fp64mm |ext:zttg[], ext:d[] |TF32, FP32 |FP64
+|Zttfp64mm |ext:zttb[], ext:d[] |FP64 |FP64
+|Zttfp32fp64mm |ext:zttb[], ext:d[] |TF32, FP32 |FP64
 |Ztti16i64mm |ext:zttb[] |INT16, UINT16 |INT64, UINT64
 |===
 
 NOTE: The extensions are separate so that an implementation can provide FP64 matrix multiplication without 64-bit integer accumulation, or the reverse.
-Accumulator registers stay 32 bits wide, so an implementation of any of them keeps all _R_ accumulators for the other datatypes.
+All _R_ accumulator registers hold 64-bit elements, and all three extensions depend on ext:zttb[] alone.
 
 [[ztt-ext-mx]]
 ==== Block-Scaled Matrix-Multiply Extensions
@@ -189,7 +179,7 @@ Blocks of 16 elements are also in use.
 An extension adds instructions, operand forms, and accumulator registers to those of the extensions it depends on, and changes none of them.
 
 Software written for a set of extensions therefore executes unchanged on an implementation that includes them.
-For example, software for ext:zttc[] executes on ext:zttc[] with ext:zttg[], on ext:zttn[], and on ext:ztt[]; software for ext:zttc[] with ext:zttg[], or for ext:zttn[], executes on ext:ztt[].
+For example, software for ext:zttb[] (`lg` = 00) executes unchanged on ext:zttc[], on ext:zttb[] with ext:zttg[], on ext:zttc[] with ext:zttg[], and on ext:ztt[]; software for ext:zttc[] executes on ext:zttc[] with ext:zttg[], on ext:zttn[], and on ext:ztt[].
 The reverse does not hold: an instruction of an extension that is not implemented raises an illegal-instruction exception (<<ztt-legality>>).
 
 Software that is to execute on several implementations determines the following separately:
@@ -198,10 +188,10 @@ Instructions::
 The modules that the implementation provides (<<ztt-ext-table>>).
 
 Operand forms::
-Whether register groups are available, which ext:zttg[] provides (<<ztt-groups>>).
+Whether register groups (`lg` = 01 or 10) are available, which ext:zttg[] provides (<<ztt-groups>>).
 
 Datatype combinations::
-Whether ext:f[] and ext:d[] are implemented, and each extension that adds datatype combinations.
+Whether ext:f[] and ext:d[] are implemented, and each extension that adds datatype combinations (including whether accumulators are 64 bits wide).
 The datatype combinations are not implied by an extension of <<ztt-ext-table>>.
 
 Register geometry::
@@ -211,12 +201,11 @@ Software does not assume values of _N_ and RLEN; it scales loop bounds and strid
 The register geometry affects execution in one further way.
 In ext:zttc[] and the extensions that depend on it, RLEN is 16__N__, and software for them executes for any _N_.
 In ext:zttb[], the ratio of RLEN to _N_ also varies between implementations.
-An accumulator register then converts to and from matrix registers in _N_/__T__ = 16__N__/RLEN parts.
-Software that performs these conversions has one sequence for each ratio that it supports (<<ztt-portability>>).
-Software for ext:zttb[], with or without ext:zttg[], thus executes unchanged on every implementation of the same extensions with a ratio that it supports.
-It also executes on ext:zttc[] with the same use of ext:zttg[] if it supports RLEN = 16__N__.
+When moving between an accumulator and a matrix-register operand whose column capacity _C_~m~ = 2^`lg`^{nbsp}{times}{nbsp}RLEN/_w_ is less than _N_, the accumulator transfers in _N_/_C_~m~ parts (<<ztt-ops-mmvma>>).
+Software that performs these moves adapts its part count to _N_, RLEN, and _w_ (<<ztt-portability>>).
+Software for ext:zttb[], with or without ext:zttg[], thus executes unchanged on every implementation of the same extensions with a ratio that it supports, and also executes on ext:zttc[] if it supports RLEN = 16__N__.
 
 Software that executes on several implementations computes the same results on each, except for floating-point matrix multiplies, whose roundings depend on RLEN, on implementation-defined parameters, and on the source groups (<<ztt-matmul-numerics>>), and for insn:mexp2[], insn:mrec[], and insn:mrsqrt[], whose inexact results are implementation-defined (<<ztt-ops-mexp2>>).
 The numerical model of the matrix multiplies states which parameters an implementation discloses.
 
-Compatibility concerns code; register state does not carry over, as the sizes of the registers depend on _N_ and RLEN, and the number of accumulator registers on the extension (<<ztt-params>>).
+Compatibility concerns code; register state does not carry over between harts with different _N_, RLEN, or accumulator widths, as the sizes of the registers depend on those parameters and the number of accumulator registers on the extension (<<ztt-params>>).

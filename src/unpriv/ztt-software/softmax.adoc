@@ -45,7 +45,7 @@ For the row maximum _m_, it computes e^__y__^ for _y_ = _x_ − _m_ as 2^__z__^ 
         mexp2       m1.fp32, m1.fp32
         mmacc       acc0.fp32, m0x2.fp32, m4x2.fp32 # adds the row sums to every column
         bne         t5, a4, 2b
-        mcvt        m6x2.fp32, acc0.fp32
+        mmv.m.a.e32 m6x2, acc0
         mrec        m6.fp32, m6.fp32
         mrec        m7.fp32, m7.fp32
 

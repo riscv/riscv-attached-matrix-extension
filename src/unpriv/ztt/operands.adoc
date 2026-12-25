@@ -2,48 +2,51 @@
 === Operand Representation and Assembly Notation
 
 This section describes how the logical operands of an instruction occupy the registers.
-The registers are untyped: an instruction determines from its encoding and its datatypes whether an operand is a slot, a register, a register group, an accumulator register, an accumulator part, or an accumulator pair.
+The registers are untyped: an instruction determines from its encoding (`lg` and its operand datatypes) whether an operand is a slot, a single register, a register group, an accumulator register, or an accumulator part.
 
 A _matrix register_ is architectural storage of _N_ rows of RLEN bits.
 A _matrix operand_ is the matrix that an instruction reads from or writes to matrix registers.
 A matrix operand of _N_ rows occupies a slot of a matrix register, one register, or a group of registers:
 
 [[ztt-shapes-table]]
-.Operand classes, for an element width _w_ and _T_ = RLEN/16.
-[%autowidth,float="center",align="center",cols="<,<,<,<,<,<",options="header"]
+.Operand classes, for an element width _w_.
+[float="center",align="center",cols="<18,<18,<11,<21,<14,<18",options="header"]
 |===
 |Operand |Element width _w_ |Registers |Rows {times} columns |Extension |In assembly
-|Slot (<<ztt-slots>>) |2, 4, 8 |_w_/16 of one |_N_ {times} _T_ |ext:zttb[] |`m4[1].e4m3`
-|Register (<<ztt-mreg-layout>>) |2 to 64 |1 |_N_ {times} RLEN/__w__ |ext:zttb[] |`m4.bf16`
-|Register group (<<ztt-groups>>) |2 to 16 |2 or 4 |_N_ {times} _G_{nbsp}{times}{nbsp}RLEN/__w__ |ext:zttg[] |`m4x2.int8`
-|Register group of one tile |32, 64 |_w_/16 |_N_ {times} _T_ |ext:zttg[] |`m12x2.fp32`
-|Accumulator register (<<ztt-acc-layout>>) |32, or narrower in the low bits |– |_N_ {times} _N_ |ext:zttb[] |`acc0.fp32`
-|Accumulator part (<<ztt-ops-mcvt>>) |32, or narrower |– |_N_ {times} _T_ |ext:zttb[] |`acc0[3].fp32`
-|Accumulator pair (<<ztt-acc-layout>>) |64 |– |_N_ {times} _N_ |<<ztt-ext-acc64>> |`acc2.fp64`
+|Slot (<<ztt-slots>>) |2 to 32 |Fraction (< 1) |_N_ {times} _C_ |ext:zttb[] |`m4[1].e4m3`
+|Register (<<ztt-mreg-layout>>) |2 to 64 |1 |_N_ {times} RLEN/__w__ |ext:zttb[] |`m4.fp32`
+|Register group (<<ztt-groups>>) |2 to 64 |2 or 4 |_N_ {times} _G_{nbsp}{times}{nbsp}RLEN/__w__ |ext:zttg[] |`m4x2.fp32`
+|Accumulator register (<<ztt-acc-layout>>) |16, 32, or 64 (with <<ztt-ext-acc64>>) |– |_N_ {times} _N_ |ext:zttb[] |`acc0.fp32`
+|Accumulator part (<<ztt-ops-mmvma>>) |16, 32, or 64 (with <<ztt-ext-acc64>>) |– |_N_ {times} _C_~m~ |ext:zttb[] |`acc0[3]`
 |===
 
-[#norm:Ztt_G]#_G_ denotes the number of matrix registers that an operand occupies: 1 for a single register, 2 or 4 for a register group, and the fraction _w_/16 for a slot.#
-Which of the three an operand is follows from the instruction and its datatypes (<<ztt-enc-columns>>), as the registers are untyped.
-
-[#norm:Ztt_tile]#A _tile_ is a matrix of _N_ rows and _T_ = RLEN/16 columns.
-A matrix-register operand of _T_ columns holds one tile: it is a slot for _w_ < 16, one register for _w_ = 16, and a group of _w_/16 registers for _w_ > 16.#
-An accumulator register holds _N_/__T__ = 16__N__/RLEN tiles side by side, its parts (<<ztt-ops-mcvt>>).
-With RLEN = 16__N__, a tile is an _N_ {times} _N_ matrix, and an accumulator register holds one.
+[#norm:Ztt_G]#_G_ denotes the number of matrix registers that an operand occupies: 1 for a single register, 2 or 4 for a register group, and a power-of-two fraction 1/__r__ (where _r_ = (RLEN/__w__) / _C_ {ge} 2 is the number of slots per register) for a slot (<<ztt-slots>>).#
+Which of the three an operand is follows directly from the explicit 2-bit `lg` field and the operand datatypes (<<ztt-enc-columns>>), as the registers are untyped.
 
 [[ztt-operand-example]]
 ==== Example of Operand Shapes
 
-With _N_ = 16 and RLEN = 64, _T_ = 4:
+With _N_ = 16 and RLEN = 64:
 
-* `m4.int8` is a 16 {times} 8 matrix: RLEN/8 = 8 columns of 8-bit elements, two tiles.
-* `m4[0].int8` and `m4[1].int8` are its two slots, each a 16 {times} 4 tile.
-* `m4.bf16` is a 16 {times} 4 matrix, one tile.
-* `m4x2.int8` is a 16 {times} 16 matrix in `m4` and `m5`, eight columns in each register.
-* `m4x2.fp32` is a 16 {times} 4 matrix, one tile of 32-bit elements in two registers.
-* `acc0.fp32` is a 16 {times} 16 matrix, and `acc0[1].fp32` its columns 4 to 7, a 16 {times} 4 part.
+* `m4.int8` (`lg` = 00) is a 16 {times} 8 matrix: RLEN/8 = 8 columns of 8-bit elements.
+* `m4.bf16` (`lg` = 00) is a 16 {times} 4 matrix: RLEN/16 = 4 columns of 16-bit elements.
+* `m4.fp32` (`lg` = 00) is a 16 {times} 2 matrix: RLEN/32 = 2 columns of 32-bit elements.
+* `m4.fp64` (`lg` = 00) is a 16 {times} 1 matrix: RLEN/64 = 1 column of 64-bit elements.
+* `m4[0].int8` and `m4[1].int8` are the two half-register slots (16 {times} 4 each) when paired with a 16-bit operand at `lg` = 00 (_r_ = 16/8 = 2).
+* `m4x2.int8` (`lg` = 01, ext:zttg[]) is a 16 {times} 16 matrix in `m4` and `m5`, eight columns in each register.
+* `m4x2.fp32` (`lg` = 01, ext:zttg[]) is a 16 {times} 4 matrix in `m4` and `m5`, two columns in each register.
+* `acc0` is a 16 {times} 16 matrix; when moving 32-bit elements with `m4` (`mmv.m.a.e32`, _C_~m~ = 2), `acc0` has 16/2 = 8 parts (`acc0[0]` through `acc0[7]`).
 
-With RLEN = 256, _T_ = 16: `m4.bf16`, `m4x2.fp32`, and `acc0.fp32` are each one 16 {times} 16 tile, and `m4.int8` is 16 {times} 32.
-The register numbers are the same in both cases; only the numbers of columns differ.
+With _N_ = 16 and RLEN = 256 (as in ext:zttc[]):
+
+* `m4.int8` (`lg` = 00) is a 16 {times} 32 matrix (two 16 {times} 16 slots when paired with an accumulator).
+* `m4.bf16` (`lg` = 00) is a 16 {times} 16 matrix (matching one full accumulator).
+* `m4.fp32` (`lg` = 00) is a 16 {times} 8 matrix (half of an accumulator, moving in 2 parts).
+* `m4.fp64` (`lg` = 00) is a 16 {times} 4 matrix (a quarter of an accumulator, moving in 4 parts).
+* `m4x2.fp32` (`lg` = 01, ext:zttg[]) and `m4x4.fp64` (`lg` = 10, ext:zttg[]) are each 16 {times} 16 square matrices.
+* `acc0.fp32` is a 16 {times} 16 matrix.
+
+The register numbers and `lg` encodings are the same in both cases; only the column counts scale with RLEN.
 
 [[ztt-mreg-layout]]
 ==== Matrix Registers
@@ -53,16 +56,16 @@ The register numbers are the same in both cases; only the numbers of columns dif
 The element width of each datatype is given in <<ztt-type-code-table>>.
 
 [[ztt-columns-table]]
-.Columns per matrix register.
-[%autowidth,float="center",align="center",cols=">,>,>,>",options="header"]
+.Columns per single matrix register (`lg` = 00).
+[%autowidth,float="center",align="center",cols=">,>,>",options="header"]
 |===
-|Element width |Columns |In tiles |With RLEN = 16__N__
-|2 bits |RLEN/2 |8__T__ |8__N__
-|4 bits |RLEN/4 |4__T__ |4__N__
-|8 bits |RLEN/8 |2__T__ |2__N__
-|16 bits |RLEN/16 |_T_ |_N_
-|32 bits |RLEN/32 |_T_/2 |_N_/2
-|64 bits |RLEN/64 |_T_/4 |_N_/4
+|Element width |Columns (_C_~0~) |With RLEN = 16__N__
+|2 bits |RLEN/2 |8__N__
+|4 bits |RLEN/4 |4__N__
+|8 bits |RLEN/8 |2__N__
+|16 bits |RLEN/16 |_N_
+|32 bits |RLEN/32 |_N_/2
+|64 bits |RLEN/64 |_N_/4
 |===
 
 NOTE: Elements are contiguous along each row, as in the input tiles of ext:zvvmm[].
@@ -71,14 +74,19 @@ A row-major matrix, or the transpose of a column-major one, therefore loads with
 [[ztt-slots]]
 ==== Slots
 
-A slot is a range of the columns of a matrix register that holds one tile of elements narrower than 16 bits.
-A register of 8-bit elements, for example, consists of two slots side by side.
+A _slot_ is a contiguous range of columns within a single matrix register whose column count _C_ is a power-of-two fraction 1/__r__ of the register's full column capacity RLEN/__w__ (where _r_ = (RLEN/__w__) / _C_ {ge} 2 is a power of two).
 
-[#norm:Ztt_slots]#For an element width _w_ < 16, columns _s_{nbsp}{times}{nbsp}__T__ to (__s__ + 1){nbsp}{times}{nbsp}__T__ − 1 form slot _s_ of the register, an _N_ {times} _T_ matrix; a register has 16/__w__ slots.#
-Each slot occupies _w_/16 of a row, and slot 0 begins at byte 0:
+[#norm:Ztt_slots]#When an instruction's common column count _C_ is strictly less than RLEN/__w__ for a matrix-register operand of element width _w_, the register is divided into _r_ = (RLEN/__w__) / _C_ slots of _C_ columns each: slot _s_ (0 {le} _s_ < _r_) consists of columns _s_{nbsp}{times}{nbsp}__C__ to (__s__ + 1){nbsp}{times}{nbsp}__C__ − 1, occupying fraction 1/__r__ of each row, with slot 0 starting at byte 0.#
+
+Slots arise in two places:
+
+* *Between two matrix-register operands of different element widths* (<<ztt-enc-columns>>): the wider operand has _G_~max~ = 2^`lg`^ and _C_ = 2^`lg`^{nbsp}{times}{nbsp}RLEN/_w_~max~, so the narrower operand has _G_~min~ = 2^`lg`^{nbsp}{times}{nbsp}__w__~min~ / _w_~max~. Whenever _G_~min~ < 1, the narrower operand occupies slot _s_ of one register with _r_ = 1/_G_~min~ = _w_~max~ / (2^`lg`^{nbsp}{times}{nbsp}__w__~min~) slots per register.
+For example, with `lg` = 00, converting an INT8 register to BF16 uses _r_ = 16/8 = 2 slots of the INT8 register; converting an INT4 register to FP32 uses _r_ = 32/4 = 8 slots.
+* *Between an accumulator register and a matrix-register operand whose capacity _C_~m~ = 2^`lg`^{nbsp}{times}{nbsp}RLEN/_w_~m~ exceeds _N_* (<<ztt-ops-mmvma>>, <<ztt-ops-acc>>): the common column count is _C_ = _N_, so the matrix-register operand holds _r_ = _C_~m~/_N_ slots of _N_ columns each.
+For example, with RLEN = 16__N__ and `lg` = 00, an 8-bit register has 2 slots, a 4-bit register has 4 slots, and a 2-bit register has 8 slots of _N_ columns each:
 
 [[ztt-slots-table]]
-.Slots in a row of a matrix register, by slot index.
+.Example slots in a row of a single matrix register (`lg` = 00) for _C_ = RLEN/16 (e.g., _N_ columns when RLEN = 16__N__, or paired with a 16-bit operand).
 [width="60%",float="center",align="center",cols="3,8*^1",options="header"]
 |===
 |Element width 8+^|Bytes 0 to RLEN/8 − 1 of a row
@@ -87,7 +95,6 @@ Each slot occupies _w_/16 of a row, and slot 0 begins at byte 0:
 |2 bits |0 |1 |2 |3 |4 |5 |6 |7
 |===
 
-A slot is the operand narrower than 16 bits of an instruction whose operands hold a tile, such as a conversion from an accumulator register (<<ztt-ops-mcvt>>).
 An instruction takes a slot only where it encodes a slot index (<<ztt-enc-columns>>).
 
 NOTE: Matrices written into the slots of a register lie side by side in the operand that the register holds.
@@ -99,113 +106,95 @@ The result of one matrix multiply therefore feeds the next as a source without a
 [#norm:Ztt_group]#An operand may occupy a group of _G_ = 2 or 4 consecutive matrix registers, the first of which has a register number that is a multiple of _G_.
 Register _j_ of the group holds columns _j_{nbsp}{times}{nbsp}RLEN/__w__ to (__j__ + 1){nbsp}{times}{nbsp}RLEN/__w__ − 1, so the operand is an _N_ {times} _G_{nbsp}{times}{nbsp}RLEN/__w__ matrix.#
 An operand of one register has _G_ = 1.
-[#norm:Ztt_group_size]#An operand of _T_ columns and element width _w_ > 16 occupies _G_ = _w_/16 registers.
-An operand of 16 bits or narrower occupies a group where it holds more columns than one register does (<<ztt-g-table>>).
-Elementwise operations on matrix registers take no groups (<<ztt-ops-elementwise>>).
-No operand occupies more than four registers.#
+[#norm:Ztt_group_size]#Register groups are selected explicitly by the 2-bit `lg` field (<<ztt-enc-columns>>): `lg` = 00 gives _G_~max~ = 1, `lg` = 01 gives _G_~max~ = 2, and `lg` = 10 gives _G_~max~ = 4; `lg` = 11 is reserved for a future _G_ = 8 extension.
+No operand in ext:zttg[] occupies more than four registers.#
 [#norm:Ztt_group_align]#An instruction that names a group whose first register number is not a multiple of _G_ raises an illegal-instruction exception.#
-Register groups are provided by ext:zttg[] (<<ext:zttg>>).
-
-NOTE: An _N_ {times} _N_ matrix of 32-bit elements does not fit one matrix register.
-Software for ext:zttc[] holds such a matrix in an accumulator register.
-The accumulator loads and stores transfer it, and insn:mcvt[] converts it to and from the datatypes of 16 bits and narrower.
+Register groups are provided by ext:zttg[] (<<ext:zttg>>); on an implementation without ext:zttg[], any instruction with `lg` {ne} 00 raises an illegal-instruction exception.
 
 [NOTE]
 ====
-Groups are used only where an operand's shape must match another operand's:
+Register groups apply uniformly across all matrix-register instructions in ext:zttg[]:
 
-* the sources of a matrix multiply, which hold _K_ columns each, so that _K_ grows with the group and a narrower source occupies a smaller group;
-* conversions between matrix registers of different element widths, which keep the number of columns;
-* an _N_ {times} _N_ matrix of a datatype wider than 16 bits that is combined with an accumulator register;
-* index matrices (<<ztt-ops-const>>), whose values follow the operand's shape;
-* loads and stores, which transfer several registers with one instruction.
-
-An elementwise operation pairs corresponding elements whatever the shape, so it operates on single registers.
-An instruction therefore accesses at most three matrix registers for an elementwise operation, and at most eight for any other instruction.
+* matrix multiplies (insn:mmacc[], insn:mmaccn[], insn:mmaccs[]), where `lg` scales _K_ for narrow datatypes and forms _N_ {times} _N_ square operands for 32-bit and 64-bit datatypes at RLEN = 16__N__;
+* accumulator-matrix moves (insn:mmv.m.a[], insn:mmv.a.m[]), where `lg` allows 32-bit or 64-bit accumulators to transfer in fewer parts (one part at RLEN = 16__N__);
+* conversions (insn:mcvt[]), where `lg` scales the column count of matrix-to-matrix conversions;
+* elementwise operations, compares, bitwise operations, and reductions on matrix registers, where `lg` processes _G_ consecutive registers with one instruction;
+* index matrices (<<ztt-ops-const>>) and loads and stores (<<ztt-memory>>), which operate on _G_ consecutive registers with one instruction.
 ====
 
 [[ztt-acc-layout]]
 ==== Accumulator Registers
 
-[#norm:Ztt_acc_layout]#An accumulator register holds an _N_ {times} _N_ matrix of 32-bit elements in row-major order.#
-[#norm:Ztt_acc_narrow]#A value of an accumulator datatype narrower than 32 bits occupies the low bits of its element; the other bits are written as zero and ignored when read.#
+[#norm:Ztt_acc_layout]#An accumulator register holds an _N_ {times} _N_ matrix in row-major order: 32-bit elements by default, or 64-bit elements when a 64-bit accumulation extension (<<ztt-ext-acc64>>) is implemented.#
+[#norm:Ztt_acc_narrow]#A value of an accumulator datatype narrower than the accumulator's element width occupies the low bits of its element; the remaining upper bits are written as zero and ignored when read.#
 
 Matrix multiplies read and write only accumulator datatypes of 32 and 64 bits.
-Elementwise operations and reductions read and write only those of 32 bits (<<ztt-ops-acc>>).
-The narrower ones are produced by insn:mcvt[] and transferred by the accumulator loads and stores.
+Elementwise operations and reductions on accumulators read and write only those of 32 bits (<<ztt-ops-acc>>).
+Accumulator-matrix moves (insn:mmv.m.a[], insn:mmv.a.m[]) transfer 16-, 32-, or 64-bit elements by element width without datatype conversion, and accumulator loads and stores transfer elements of 4 to 32 (or 64) bits directly between accumulators and memory.
 
-An accumulator register converts to and from matrix-register operands one part at a time.
-Part _t_ is columns _t_{nbsp}{times}{nbsp}__T__ to (__t__ + 1){nbsp}{times}{nbsp}__T__ − 1, and a register has _N_/__T__ parts (<<ztt-ops-mcvt>>).
+When a 64-bit accumulation extension (<<ztt-ext-acc64>>) is implemented, each accumulator register holds _N_ {times} _N_ 64-bit elements, and 64-bit accumulator operands name any accumulator register `acc0` to ``acc``__R__``−1``.
+Only the 64-bit accumulation extensions define 64-bit accumulator datatypes.
 
-[#norm:Ztt_acc_pair]#An accumulator of a 64-bit datatype occupies an _accumulator pair_, two consecutive accumulator registers of which the first has an even register number, and holds an _N_ {times} _N_ matrix of 64-bit elements.
-The even register holds columns 0 to _N_/2 − 1, and the odd register columns _N_/2 to _N_ − 1.
-In each register, 64-bit element (_r_, _c_) of its _N_ {times} _N_/2 matrix occupies 32-bit elements (_r_, 2__c__), which holds the low half, and (_r_, 2__c__ + 1).#
-[#norm:Ztt_acc_pair_align]#An instruction that names an accumulator pair whose first register number is odd raises an illegal-instruction exception.#
-
-Only the 64-bit accumulation extensions (<<ztt-ext-acc64>>) define 64-bit accumulator datatypes.
+When moving between an accumulator register and a matrix-register operand whose column capacity _C_~m~ = 2^`lg`^{nbsp}{times}{nbsp}RLEN/_w_ is at most _N_, the accumulator is accessed one _part_ at a time: part _t_ is columns _t_{nbsp}{times}{nbsp}__C__~m~ to (__t__ + 1){nbsp}{times}{nbsp}__C__~m~ − 1, and the accumulator has _N_/__C__~m~ parts (<<ztt-ops-mmvma>>).
 
 [[ztt-enc-columns]]
-==== Operand Shapes and Column Counts
+==== Operand Shapes and Explicit `lg` Encoding
 
 [#norm:Ztt_cols_same]#All matrix-register operands of an instruction have the same number of columns.#
-[#norm:Ztt_cols_kc]#Matrix multiplies and conversions encode this number of columns, 2^`kc`^{nbsp}{times}{nbsp}__T__, in a 3-bit field `kc`; the values 6 and 7 are reserved.
-An operand of element width _w_ then occupies _G_ = 2^`kc`^{nbsp}{times}{nbsp}__w__/16 registers.#
-[#norm:Ztt_cols_g]#An operand with _G_ < 1 is a slot of a register (<<ztt-slots>>), and is valid only where the operands hold _T_ columns and the instruction encodes a slot index.
-An operand wider than 16 bits is valid only where the operands hold _T_ columns.
-An instruction for which an operand's _G_ is not listed in <<ztt-g-table>> for its element width raises an illegal-instruction exception.#
+[#norm:Ztt_cols_lg]#Every 64-bit Ztt instruction carries an explicit 2-bit register-group field `lg` in bits 59:58 (<<ztt-encoding-64>>).
+Let _w_~max~ be the widest element width among the instruction's matrix-register operands.
+The widest operand occupies _G_~max~ = 2^`lg`^ consecutive matrix registers, and the common column count of the matrix-register operands is _C_ = 2^`lg`^{nbsp}{times}{nbsp}RLEN/_w_~max~ (written _K_ in matrix multiplies).
+`lg` = 11 is reserved for a future _G_ = 8 extension and raises an illegal-instruction exception.#
+[#norm:Ztt_cols_g]#Any narrower matrix-register operand of element width _w_~min~ (with width ratio _r_ = _w_~max~/_w_~min~) occupies _G_~min~ = 2^`lg`^/_r_ = 2^`lg`^{nbsp}{times}{nbsp}__w__~min~/_w_~max~ registers.
+If _G_~min~ {ge} 1, it occupies a single register or an aligned register group of _G_~min~ registers (no slot index); if _G_~min~ < 1, it occupies a 1/__r__~eff~ slot (where _r_~eff~ = 1/_G_~min~) of one register, which is valid only where the instruction encodes a slot index.
+An instruction with `lg` {ne} 00 raises an illegal-instruction exception unless ext:zttg[] is implemented.#
 
 [[ztt-g-table]]
-.Values of _G_ valid for each element width, and the `kc` that selects them.
-[%autowidth,float="center",align="center",cols="<,<,<",options="header"]
+.Encoding of the explicit 2-bit `lg` field.
+[float="center",align="center",cols="^10,^13,<25,<52",options="header"]
 |===
-|Element width |_G_ |`kc`
-|2 bits |1/8 (slot), 1, 2, 4 |0, 3, 4, 5
-|4 bits |1/4 (slot), 1, 2, 4 |0, 2, 3, 4
-|8 bits |1/2 (slot), 1, 2, 4 |0, 1, 2, 3
-|16 bits |1, 2, 4 |0, 1, 2
-|32 bits |2 |0
-|64 bits |4 |0
+|`lg` |_G_~max~ |Common columns _C_ (or _K_) |Extension and notes
+|`00` |1 |RLEN/_w_~max~ |ext:zttb[] (single register for every element width 2 to 64 bits)
+|`01` |2 |2 {times} RLEN/_w_~max~ |ext:zttg[] (2-register group; forms _N_ {times} _N_ for 32-bit at RLEN = 16__N__)
+|`10` |4 |4 {times} RLEN/_w_~max~ |ext:zttg[] (4-register group; forms _N_ {times} _N_ for 64-bit at RLEN = 16__N__)
+|`11` |_Reserved_ |– |Reserved for future _G_ = 8 extension (raises illegal-instruction exception)
 |===
 
-An instruction without a column field whose operands hold _T_ columns takes the values of `kc` = 0.
-Loads, stores, and index matrices encode _G_ directly, and are not subject to the table.
-
-_G_ depends on neither _N_ nor RLEN.
-The registers an instruction accesses therefore follow from its register fields, `kc`, and the element widths of its datatypes.
-The column field applies to the instruction groups as follows:
+_G_~max~ and _G_~min~ depend on neither _N_ nor RLEN.
+The registers an instruction accesses therefore follow solely from its register fields, `lg`, and the element widths of its datatypes.
+The explicit `lg` field applies uniformly across all instruction families:
 
 [%autowidth,float="center",align="center",cols="<,<",options="header"]
 |===
-|Instructions |Columns of the matrix-register operands
-|Matrix multiplies |_K_; each source occupies the group that holds _K_ columns of its datatype.
-|Elementwise operations, compares, and bitwise operations on matrix registers |Each operand is one register; no column field.
-|Conversions |As encoded, and _T_ between an accumulator register, converted in parts of _T_ columns, and a matrix-register operand; with _T_ columns, an operand narrower than 16 bits is a slot.
-|Reductions, and elementwise operations with an accumulator operand |_T_, which is _N_ wherever an operand is an accumulator register (<<ext:zttc>>); an operand narrower than 16 bits is a slot. No column field.
-|Loads and stores |A single matrix-register operand, whose group size _G_ is encoded directly, as log~2~ _G_ in 2 bits.
+|Instructions |Effect of `lg` (bits 59:58 in 64-bit instructions)
+|Matrix multiplies (insn:mmacc[], insn:mmaccs[]) |_K_ = 2^`lg`^{nbsp}{times}{nbsp}RLEN/_w_~max~; for equal-width sources, both occupy _G_ = 2^`lg`^ registers (including single-register 32-bit and 64-bit sources at `lg` = 00).
+|Matrix multiply by B (insn:mmaccn[], ext:zttn[]) |With RLEN = 16__N__, `lg` explicitly selects the _N_ {times} _N_ square group size: `lg` = 00 for 16-bit, `lg` = 01 for 32-bit, `lg` = 10 for 64-bit.
+|Elementwise operations, compares, and bitwise operations on matrix registers (`a` = 0) |All matrix-register operands occupy _G_ = 2^`lg`^ registers (`lg` = 00 on ext:zttb[], `lg` = 01 or 10 on ext:zttg[]).
+|Accumulator-mode elementwise operations (`a` = 1, ext:zttc[]) |`lg` = 00 when the second source is an accumulator, scalar, or 16-bit/narrower matrix operand; `lg` = 01 (ext:zttg[]) when the second source is a 32-bit _N_ {times} _N_ matrix-register operand or broadcast.
+|Accumulator-matrix moves (insn:mmv.m.a[], insn:mmv.a.m[], 32-bit) |`lg` in bits 11:10 gives _C_~m~ = 2^`lg`^{nbsp}{times}{nbsp}RLEN/_w_ for _w_ in {16, 32, 64}; transfers _C_ = min(_N_, _C_~m~) columns (accumulator parts when _C_~m~ {le} _N_, matrix slots when _C_~m~ > _N_).
+|Conversions (insn:mcvt[]) |Matrix-to-matrix only: _C_ = 2^`lg`^{nbsp}{times}{nbsp}RLEN/_w_~max~, with _G_~min~ < 1 selecting a slot of the narrower operand.
+|Loads and stores (64-bit MEM) |Matrix-register operand occupies _G_ = 2^`lg`^ registers; accumulator forms require `lg` = 00.
 |===
 
-[#norm:Ztt_cols_mixed]#In a matrix multiply whose sources differ in element width, both hold _K_ columns, so the narrower source occupies the smaller group.#
-For example, with the mixed-width extension:
+[#norm:Ztt_cols_mixed]#In a mixed-width instruction whose matrix operands differ in element width, both hold the same number of columns _C_ = 2^`lg`^{nbsp}{times}{nbsp}RLEN/_w_~max~: the wider operand occupies _G_~max~ = 2^`lg`^ registers, and the narrower operand occupies _G_~min~ = 2^`lg`^{nbsp}{times}{nbsp}__w__~min~/_w_~max~ registers (a group or full register if _G_~min~ {ge} 1, or a slot if _G_~min~ < 1).#
+For example, with a future mixed-width matrix-multiply extension:
 
 [source,asm]
 ----
-mmacc    acc0.int32, m0.int4, m2x2.int8      # K = 4N, kc = 2
-mmacc    acc1.int32, m4.int2, m8x4.int8      # K = 8N, kc = 3
+mmacc    acc0.int32, m0[0].int4, m2.int8     # lg = 00 (Zttb): G_max = 1 (INT8), G_min = 1/2 (INT4 slot 0)
+mmacc    acc0.int32, m0.int4, m2x2.int8      # lg = 01 (Zttg): G_max = 2 (INT8), G_min = 1 (INT4 register)
+mmacc    acc1.int32, m4.int2, m8x4.int8      # lg = 10 (Zttg): G_max = 4 (INT8), G_min = 1 (INT2 register)
 ----
 
-An INT2 source in one register holds 8__N__ columns, so its INT8 partner occupies four registers.
-A ratio of element widths greater than four is not encodable, because the wider source would occupy more than four registers.
-
-NOTE: One field serves instructions with any number of matrix-register operands.
-Encoding the group size of each operand separately would express the same set of instructions, with more bits and with encodings whose operands differ in their numbers of columns.
+NOTE: Placing `lg` in the same fixed 2-bit field across all 64-bit formats unifies group decoding across matrix multiplies, conversions, elementwise operations, and memory accesses, and allows a ext:zttb[]-only decoder to reject all group instructions with a single `lg != 00` check.
 
 [[ztt-asm]]
 ==== Assembly Notation
 
 In assembly, a datatype follows its register name, separated by a dot, as in `acc2.fp32`.
 The rounding mode and `sat`, when given, are trailing operands, as in F, and an omitted rounding mode is DYN for floating-point datatypes.
-A matrix-register operand that occupies a group of _G_ registers (<<ztt-groups>>) is written with the suffix ``x``__G__, as in `m4x2.int8`, also where the datatype requires the group, as in `m12x2.fp32`; an operand in one register has no suffix.
+A matrix-register operand that occupies a group of _G_ registers (<<ztt-groups>>) is written with the suffix ``x``__G__, as in `m4x2.int8` or `m12x2.fp32`; an operand in one register (`lg` = 00) has no suffix, as in `m4.fp32` or `m4.fp64`.
 A slot operand (<<ztt-slots>>) is written with its slot index in brackets after the register name, as in `m4[1].e4m3`, also for slot 0.
-A part of an accumulator register (<<ztt-ops-mcvt>>) is written likewise, as in `acc0[3].fp32`; its index may be omitted when it is 0.
-An accumulator pair is named by its first register, as in `acc2.fp64`.
-An assembler rejects operands whose numbers of columns differ (<<ztt-enc-columns>>).
+A part of an accumulator register (<<ztt-ops-mmvma>>) is written likewise, as in `acc0[3]`; its index may be omitted when it is 0.
+An accumulator operand of any width, including 64-bit, names a single accumulator register, as in `acc1.fp64`.
+An assembler derives `lg` from the group suffix of the widest matrix-register operand and rejects operands whose column counts differ (<<ztt-enc-columns>>).

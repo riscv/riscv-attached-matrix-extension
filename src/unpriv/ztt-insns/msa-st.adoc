@@ -27,10 +27,11 @@ Encoding::
     { bits: 3, name: '000' },
     { bits: 2, name: '11', attr: ['Zl'] },
     { bits: 3, name: 'zlmaj' },
-    { bits: 2, name: '00' },
-    { bits: 2, name: '00' },
+    { bits: 4, name: '0000' },
     { bits: 3, name: 'es' },
-    { bits: 20, name: '00000000000000000000' }
+    { bits: 14, name: '00000000000000' },
+    { bits: 2, name: '00' },
+    { bits: 4, name: '0000' }
 ], config:{lanes: 2, hspace: 1024}}
 ....
 
@@ -61,14 +62,14 @@ Arguments::
 
 | _rs1_ | input | Base address
 | _rs2_ | input | Leading dimension _LD_, in elements; the descriptor for insn:msa.pst[]
-| _md_ | input | An accumulator register, or an accumulator pair for `e64`; the field `md` names the register that is stored
+| _md_ | input | A single accumulator register; the field `md` names the register that is stored
 |===
 
 Description::
 [#norm:msa_st_op]#insn:msa.st[] writes the low _w_ bits of element (_r_, _c_) of the accumulator register to memory element (_r_, _c_), for each of its _N_ rows and _N_ columns.
 Memory element (_r_, _c_) is the _w_ bits at bit offset (_r_{nbsp}{times}{nbsp}__LD__ + _c_) {times} _w_ from the base address, where _w_ is the element size (<<ztt-memory-addressing>>).#
 +
-[#norm:msa_st_e64]#With `e64`, _md_ names an accumulator pair, which is stored as an _N_ {times} _N_ matrix of 64-bit elements (<<ztt-acc-layout>>).#
+[#norm:msa_st_e64]#With `e64`, _md_ names a 64-bit accumulator register, which is stored as an _N_ {times} _N_ matrix of 64-bit elements (<<ztt-acc-layout>>).#
 +
 [#norm:msa_st_partial]#insn:msa.pst[] takes a descriptor in _rs2_, stores only the elements below its row count and column count, and does not access memory for the others (<<ztt-memory-partial>>).
 For `e4`, the column count is rounded up to a multiple of 2, so that whole bytes are written.#
@@ -78,9 +79,9 @@ Exceptions::
 +
 * csr:mstatus[ts] is Off, or V=1 and csr:vsstatus[ts] is Off.
 * `es` is 000 (`e2`), 110 (`p6`), or 111.
-* `es` is 101 (`e64`), and no 64-bit accumulation extension (<<ztt-ext-acc64>>) is implemented or _md_ is odd.
+* `es` is 101 (`e64`), and no 64-bit accumulation extension (<<ztt-ext-acc64>>) is implemented.
 * _md_ is not less than _R_.
-* A reserved field, bits 31:29, 40:37, or 63:44, is not 0.
+* A reserved field, bits 31:29, 40:37, or 63:44 (including `lg` in bits 59:58), is not 0.
 
 +
 [#norm:msa_st_mem]#_Store/AMO Address Misaligned_ is raised if a stored element of 8 bits or more is not naturally aligned, or if _LD_ {times} _w_ is not a multiple of 8 for `e4` (<<ztt-memory-alignment>>).#
@@ -91,7 +92,7 @@ Operation::
 [source,sail]
 --
 mapping clause encdec64 = MSA_ST(md, rs1, rs2, es, p)
-  <-> 0x00000 @ es @ 0b00 @ 0b00 @ ZTT_ZLMAJ @ 0b11
+  <-> 0b0000 @ 0b00 @ 0b00000000000000 @ es @ 0b0000 @ ZTT_ZLMAJ @ 0b11
     @ 0b000 @ p @ 0b101 @ rs2 @ rs1 @ 0b011 @ md @ ZTT_ZLOP @ 0b11111
 
 /* The short form: a full-tile store of e8, e16, e32, or e64. */
@@ -107,10 +108,10 @@ mapping ztt_acc_ew : bits(3) <-> bits(2) = {
 
 function clause execute MSA_ST(md, rs1, rs2, es, p) = {
   if not(ztt_enabled()) then return Illegal_Instruction();
-  /* e4, e8, e16, and e32; e64 stores an accumulator pair. */
+  /* e4, e8, e16, and e32; e64 stores a 64-bit accumulator register. */
   if es == 0b000 | es == 0b110 | es == 0b111 then return Illegal_Instruction();
   let w = ztt_esize_mem(es);
-  if w == 64 & (not(ztt_acc64_enabled()) | unsigned(md) % 2 != 0)
+  if w == 64 & not(ztt_acc64_enabled())
   then return Illegal_Instruction();
   if unsigned(md) >= ztt_R() then return Illegal_Instruction();
   let N = ztt_N();
@@ -123,7 +124,7 @@ function clause execute MSA_ST(md, rs1, rs2, es, p) = {
 
   foreach (r from 0 to (rows - 1)) {
     foreach (c from 0 to (cols - 1)) {
-      /* The low w bits of a 32-bit element, or a 64-bit element of a pair. */
+      /* The low w bits of the accumulator element (32-bit default, or 64-bit with acc64). */
       let v = ztt_read_acc_bits(md, w, r, c);
       /* Memory element (r, c): w bits at bit offset (r * LD + c) * w from X(rs1),
          modulo 2^XLEN.  Err() carries a misaligned, access-fault, or page-fault

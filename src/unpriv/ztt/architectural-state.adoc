@@ -12,15 +12,17 @@ It consists of register contents only, as Ztt has no datatype-configuration stat
 [[ztt-mregs]]
 ==== Matrix Registers
 
-[#norm:Ztt_mreg]#Each matrix register holds _N_ rows of RLEN bits: _N_ {times} _N_ 16-bit elements when RLEN = 16__N__.#
-Each row of RLEN bits holds _T_ = RLEN/16 columns of 16-bit elements, one tile.
-<<ztt-operands>> describes how operands of other widths occupy matrix registers.
+[#norm:Ztt_mreg]#Each matrix register holds _N_ rows of RLEN bits.#
+For any supported element width _w_ in {2, 4, 8, 16, 32, 64} bits, a single matrix register holds _N_ {times} RLEN/__w__ elements in row-major order.
+<<ztt-operands>> describes how single registers, slots, and register groups represent matrix operands.
 
 [[ztt-accregs]]
 ==== Accumulator Registers
 
-[#norm:Ztt_accreg]#Each accumulator register holds _N_ {times} _N_ 32-bit elements.#
+[#norm:Ztt_accreg]#Each accumulator register holds _N_ {times} _N_ elements: 32-bit elements by default, or 64-bit elements when a 64-bit accumulation extension (<<ztt-ext-acc64>>) is implemented.#
 [#norm:Ztt_R]#There are _R_ = 8 accumulator registers, or _R_ = 4 where ext:zttc[] is not implemented (<<ext:zttb>>).#
+
+With a 64-bit accumulation extension (<<ztt-ext-acc64>>), each of the _R_ accumulator registers holds _N_ {times} _N_ 64-bit elements (8__N__^2^ bytes).
 
 NOTE: Four accumulators hold a 2 {times} 2 block of a matrix multiply, and eight a 2 {times} 4 block or the output and the scores of the attention kernels of <<ztt-sw>>.
 
@@ -112,9 +114,7 @@ A context status of Initial indicates that the corresponding state need not be p
 ==== Whole-Register Images
 
 [#norm:Ztt_mreg_image]#The image of a matrix register is its _N_{nbsp}{times}{nbsp}RLEN/8 bytes, row 0 first.#
-[#norm:Ztt_acc_image]#The image of an accumulator register is its _N_^2^ 32-bit elements in row-major order, each in little-endian byte order.#
+[#norm:Ztt_acc_image]#The image of an accumulator register is its _N_^2^ elements in row-major order, each in little-endian byte order: 4__N__^2^ bytes (32-bit elements) by default, or 8__N__^2^ bytes (64-bit elements) when a 64-bit accumulation extension (<<ztt-ext-acc64>>) is implemented.#
 [#norm:Ztt_image_arch]#Images are independent of how an implementation stores registers internally; whole-register loads and stores transfer them unchanged.#
 
-The image of each register of an accumulator pair is therefore its _N_ {times} _N_/2 64-bit elements in row-major order, each in little-endian byte order.
-
-NOTE: The images are architectural so that debuggers, and contexts migrated between harts with the same _N_ and RLEN, observe the same bytes on every implementation.
+NOTE: The images are architectural so that debuggers, and contexts migrated between harts with the same _N_, RLEN, and accumulator element width, observe the same bytes on every implementation.

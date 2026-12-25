@@ -15,7 +15,7 @@ The instruction pages (<<ztt-insns>>) give the encoding and the exact conditions
 |Elementwise arithmetic |insn:madd[], insn:msub[], insn:mmul[], insn:msmul[], insn:mmax[], insn:mmin[], insn:mneg[], insn:mabs[], insn:mfma[], insn:mmul2exp[], insn:mexp2[], insn:mrec[], insn:mrsqrt[] |<<ztt-ops-elementwise>>
 |Comparisons and bitwise operations |insn:mcmpeq[], insn:mcmpne[], insn:mcmplt[], insn:mcmple[], insn:mcmpgt[], insn:mcmpge[], insn:mand[], insn:mandnot[], insn:mor[], insn:mornot[], insn:mxor[], insn:mbsel[], insn:mrol[] |<<ztt-ops-cmpbit>>
 |Reductions |insn:mredmax[], insn:mredmin[] |<<ztt-ops-reduce>>
-|Moves and conversions |insn:mcvt[], insn:mmv[], insn:mmv.x.m[], insn:mmv.m.x[] |<<ztt-ops-mcvt>>
+|Moves and conversions |insn:mmv.m.a[], insn:mmv.a.m[], insn:mcvt[], insn:mmv[], insn:mmv.x.m[], insn:mmv.m.x[] |<<ztt-ops-mcvt>>
 |Initialization and constant matrices |insn:mzero[], insn:mfill[], insn:mid.row[], insn:mid.col[] |<<ztt-ops-const>>
 |Context discard |insn:mdiscard[] |<<ztt-discard>>
 |===

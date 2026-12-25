@@ -64,7 +64,7 @@ Partial-tile loads and stores (<<ztt-memory-partial>>) bound the query rows and 
         madd        acc4.fp32, acc4.fp32, m28x2.fp32    # -infinity for the keys past L
 2:      mmv         m18, m16                        # old row maxima
         mredmax.row m16x2.fp32, acc4.fp32           # new row maxima
-        mcvt        m12x2.fp32, acc4.fp32
+        mmv.m.a.e32 m12x2, acc4
         msub        m18.fp32, m18.fp32, m16.fp32
         mexp2       m18.fp32, m18.fp32              # alpha in column 0, 0 for the first block
         msub        m12.fp32, m12.fp32, m16.fp32
@@ -85,25 +85,29 @@ Partial-tile loads and stores (<<ztt-memory-partial>>) bound the query rows and 
         sub         a7, a7, t0
         bgtz        a7, 1b
 
-        mcvt        m12x2.fp32, acc5.fp32
+        mmv.m.a.e32 m12x2, acc5
         mrec        m12.fp32, m12.fp32              # 1/l in column 0
         mmul.col    acc0.fp32, acc0.fp32, m12x2.fp32   # O / l
         mmul.col    acc1.fp32, acc1.fp32, m12x2.fp32
         mmul.col    acc2.fp32, acc2.fp32, m12x2.fp32
         mmul.col    acc3.fp32, acc3.fp32, m12x2.fp32
-        mcvt        acc0.bf16, acc0.fp32
-        mcvt        acc1.bf16, acc1.fp32
-        mcvt        acc2.bf16, acc2.fp32
-        mcvt        acc3.bf16, acc3.fp32
         slli        t5, s2, 32
         or          t5, t5, s0              # s2 rows
-        msa.pst.e16 acc0, (a6), t5          # O[i][0]
+        mmv.m.a.e32 m0x2, acc0
+        mcvt        m2.bf16, m0x2.fp32
+        mss.pst.e16 m2, (a6), t5            # O[i][0]
         add         a6, a6, t1
-        msa.pst.e16 acc1, (a6), t5          # O[i][N]
+        mmv.m.a.e32 m0x2, acc1
+        mcvt        m2.bf16, m0x2.fp32
+        mss.pst.e16 m2, (a6), t5            # O[i][N]
         add         a6, a6, t1
-        msa.pst.e16 acc2, (a6), t5          # O[i][2N]
+        mmv.m.a.e32 m0x2, acc2
+        mcvt        m2.bf16, m0x2.fp32
+        mss.pst.e16 m2, (a6), t5            # O[i][2N]
         add         a6, a6, t1
-        msa.pst.e16 acc3, (a6), t5          # O[i][3N]
+        mmv.m.a.e32 m0x2, acc3
+        mcvt        m2.bf16, m0x2.fp32
+        mss.pst.e16 m2, (a6), t5            # O[i][3N]
 ----
 
 Each block of keys takes six insn:mmacc[], one for the product Q K^T^, four for P V, and one for the row sums, five loads, and 17 other matrix instructions; a last block of fewer than _N_ keys takes seven more for its mask.
@@ -190,7 +194,8 @@ The scratch buffers hold _L_ {times} _N_ BF16 elements each, as consecutive _N_ 
         mmacc       acc0.fp32, m14.bf16, m6.bf16
         mmacc       acc0.fp32, m15.bf16, m7.bf16
         mredmax.col m18x2.fp32, acc0.fp32           # m[k][q] = maximum of query q
-        mcvt        m20.bf16, acc0.fp32
+        mmv.m.a.e32 m16x2, acc0
+        mcvt        m20.bf16, m16x2.fp32
         mss.st.e16  m20, (s4), t0       # S^T tile
         add         s4, s4, t4
         bne         a2, t5, 1b
@@ -226,10 +231,10 @@ The scratch buffers hold _L_ {times} _N_ BF16 elements each, as consecutive _N_ 
         mand        m27.uint32, m27.uint32, m25.uint32  # m26x2: identity
         mzero       acc0
         mmacc       acc0.fp32, m26x2.fp32, m22x2.fp32   # transposed: one query per row
-        mcvt        m22x2.fp32, acc0.fp32
+        mmv.m.a.e32 m22x2, acc0
         mzero       acc0
         mmacc       acc0.fp32, m22x2.fp32, m24x2.fp32   # l_q along row q
-        mcvt        m22x2.fp32, acc0.fp32
+        mmv.m.a.e32 m22x2, acc0
         mrec        m22.fp32, m22.fp32
         mrec        m23.fp32, m23.fp32
 
@@ -277,29 +282,37 @@ The scratch buffers hold _L_ {times} _N_ BF16 elements each, as consecutive _N_ 
         mmul.col    acc5.fp32, acc5.fp32, m22x2.fp32
         mmul.col    acc6.fp32, acc6.fp32, m22x2.fp32
         mmul.col    acc7.fp32, acc7.fp32, m22x2.fp32
-        mcvt        acc0.bf16, acc0.fp32
-        mcvt        acc1.bf16, acc1.fp32
-        mcvt        acc2.bf16, acc2.fp32
-        mcvt        acc3.bf16, acc3.fp32
-        mcvt        acc4.bf16, acc4.fp32
-        mcvt        acc5.bf16, acc5.fp32
-        mcvt        acc6.bf16, acc6.fp32
-        mcvt        acc7.bf16, acc7.fp32
-        msa.st.e16  acc0, (a6), s0      # O[i][0]
+        mmv.m.a.e32 m0x2, acc0
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (a6), s0        # O[i][0]
         add         a6, a6, t1
-        msa.st.e16  acc1, (a6), s0      # O[i][N]
+        mmv.m.a.e32 m0x2, acc1
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (a6), s0        # O[i][N]
         add         a6, a6, t1
-        msa.st.e16  acc2, (a6), s0
+        mmv.m.a.e32 m0x2, acc2
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (a6), s0
         add         a6, a6, t1
-        msa.st.e16  acc3, (a6), s0
+        mmv.m.a.e32 m0x2, acc3
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (a6), s0
         add         a6, a6, t1
-        msa.st.e16  acc4, (a6), s0
+        mmv.m.a.e32 m0x2, acc4
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (a6), s0
         add         a6, a6, t1
-        msa.st.e16  acc5, (a6), s0
+        mmv.m.a.e32 m0x2, acc5
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (a6), s0
         add         a6, a6, t1
-        msa.st.e16  acc6, (a6), s0
+        mmv.m.a.e32 m0x2, acc6
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (a6), s0
         add         a6, a6, t1
-        msa.st.e16  acc7, (a6), s0      # O[i][7N]
+        mmv.m.a.e32 m0x2, acc7
+        mcvt        m2.bf16, m0x2.fp32
+        mss.st.e16  m2, (a6), s0        # O[i][7N]
 ----
 
 Per block of keys, the passes take the eight insn:mmacc[] of pass 1 and the eight of pass 2b, and 11 other matrix instructions besides loads and stores, none of which operates elementwise on an accumulator.
